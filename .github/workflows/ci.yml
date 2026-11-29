@@ -7,13 +7,13 @@ on:
 
 jobs:
   ci:
-    uses: bamiyanapp/dev-standards/.github/workflows/reusable-ci.yml@v2.184.0
+    uses: bamiyanapp/dev-standards/.github/workflows/reusable-ci.yml@v2.184.3
     with:
       # self_ref: uses:行と同じバージョンを明示する。coverage_threshold（packages入力）
       # 等の複合action実行型の機能が、self_ref未指定だとチェック自体をスキップして
       # しまい、かつ最新版ではこれが（警告ではなく）ジョブ失敗として扱われるため必須
       # （PR #213で発覚）
-      self_ref: v2.184.0
+      self_ref: v2.184.3
       # coverage_threshold: backend/frontendはvitest --coverageでcoverage-summary.jsonを
       # 出力する構成のため、dev-standards標準のcheck-coverage-threshold複合actionで80%を
       # 下回った場合にCIを失敗させる。piはnode --testのみでdev-standards側もカバレッジ計測が
