@@ -74,6 +74,27 @@ describe("summarizeTranscript", () => {
     expect(JSON.parse(options.body).contents[0].parts[0].text).toContain("(なし)");
   });
 
+  it("JSONパース失敗時は応答本文の先頭をログへ残して再throwする（issue #207）", async () => {
+    const longText = `説明文です。${"あ".repeat(600)}`;
+    const fetchImpl = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ candidates: [{ content: { parts: [{ text: longText }] } }] }),
+    });
+    const logger = { error: vi.fn() };
+
+    await expect(
+      summarizeTranscript("タイトル", "概要欄", "本文", "key", { fetchImpl, logger }),
+    ).rejects.toThrow();
+
+    expect(logger.error).toHaveBeenCalledTimes(1);
+    const logged = logger.error.mock.calls[0][0];
+    expect(logged).toContain("説明文です。");
+    expect(logged).toContain(`全${longText.length}文字`);
+    // 先頭500文字までしか残さない
+    expect(logged.length).toBeLessThan(longText.length);
+  });
+
   it("APIエラー時は例外を投げる", async () => {
     const fetchImpl = vi.fn().mockResolvedValue({ ok: false, status: 500 });
 

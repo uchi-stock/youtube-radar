@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fetchChannelVideos, type ChannelVideo } from "./channelVideos";
 import { requestAccessToken, revokeAccessToken } from "./googleAuth";
 import { fetchGoogleUserInfo, type GoogleUserInfo } from "./googleUserInfo";
@@ -37,6 +37,9 @@ export default function App() {
   const [selectedTags, setSelectedTags] = useState<Set<string>>(new Set());
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [returningUser, setReturningUser] = useState(() => loadLoginPreference());
+  // チャンネル選択のたびに進めるリクエスト世代。古いリクエストの応答が後から
+  // 解決しても、現在の画面を上書きしないためのstale-response guard（issue #200）。
+  const channelRequestRef = useRef(0);
 
   // silent: trueの場合、GISの`prompt: ""`によるサイレント再ログイン（再訪問時、
   // Googleのログインセッションが有効であればポップアップを出さずにトークンを再取得する）。
@@ -97,6 +100,7 @@ export default function App() {
   }
 
   async function handleLogout() {
+    channelRequestRef.current += 1;
     if (accessToken) {
       await revokeAccessToken(accessToken);
     }
@@ -115,6 +119,8 @@ export default function App() {
   }
 
   async function handleSelectChannel(channel: SubscribedChannel) {
+    const requestId = ++channelRequestRef.current;
+    const isCurrent = () => channelRequestRef.current === requestId;
     setSelectedChannel(channel);
     setVideosStatus("loading");
     setVideosErrorMessage(null);
@@ -122,6 +128,7 @@ export default function App() {
     setSelectedTags(new Set());
     try {
       const result = await fetchChannelVideos(channel.channelId, accessToken as string);
+      if (!isCurrent()) return;
       setVideos(result);
       setVideosStatus("loaded");
 
@@ -133,19 +140,23 @@ export default function App() {
           TRANSCRIPT_API_BASE_URL,
         )
           .then((tagsMap) => {
-            setVideoTags(Object.fromEntries(tagsMap));
+            if (isCurrent()) {
+              setVideoTags(Object.fromEntries(tagsMap));
+            }
           })
           .catch((error) => {
             console.error("動画タグの取得に失敗しました", error);
           });
       }
     } catch (error) {
+      if (!isCurrent()) return;
       setVideosStatus("error");
       setVideosErrorMessage(error instanceof Error ? error.message : String(error));
     }
   }
 
   function handleBackToChannels() {
+    channelRequestRef.current += 1;
     setSelectedChannel(null);
     setVideos([]);
     setVideosStatus("idle");

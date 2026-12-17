@@ -7,6 +7,15 @@ import { reportToJobSummary } from "./lib/report.js";
 // 自宅Raspberry Pi（家庭用IP）に委ねる。Raspberry Piは本モジュールが提供するAPIを介して
 // (1) 未処理動画一覧を取得し、(2) 取得した字幕（または「字幕なし」）を送信する。
 
+// クライアント起因の入力検証エラー。Lambda側で400へマッピングし、
+// サーバー側異常（500）と監視上区別できるようにする（issue #203）。
+export class ValidationError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "ValidationError";
+  }
+}
+
 // Raspberry Piへ渡す未処理動画一覧（PENDING）を返す。
 export async function getPendingVideos({ store, maxVideosPerRun = Infinity }) {
   const pending = await store.loadByStatus(VIDEO_STATUS.PENDING);
@@ -34,10 +43,20 @@ export async function getVideosByIds({ store, videoIds }) {
 // Raspberry Piから送られた字幕取得結果を受け取り、要約・LINE通知・状態更新まで行う。
 // status: "NOT_FOUND"（字幕が存在しない）が明示された場合、またはtranscriptが無い場合は
 // TRANSCRIPT_NOT_FOUNDとして記録する。
-export async function submitTranscriptResult({ store, env, deps = {}, logger = console, videoId, transcript, status }) {
-  if (!videoId) {
-    throw new Error("videoId is required");
+function assertValidTranscriptInput({ videoId, transcript, status }) {
+  if (typeof videoId !== "string" || !videoId) {
+    throw new ValidationError("videoId is required");
   }
+  if (transcript !== undefined && transcript !== null && typeof transcript !== "string") {
+    throw new ValidationError("transcript must be a string");
+  }
+  if (status !== undefined && status !== null && typeof status !== "string") {
+    throw new ValidationError("status must be a string");
+  }
+}
+
+export async function submitTranscriptResult({ store, env, deps = {}, logger = console, videoId, transcript, status }) {
+  assertValidTranscriptInput({ videoId, transcript, status });
 
   const item = await store.getStatus(videoId);
   if (!item) {
