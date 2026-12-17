@@ -5,6 +5,7 @@ vi.mock("../src/lib/dynamoStore.js", async () => {
   return { ...actual, createStore: vi.fn() };
 });
 vi.mock("../src/transcriptApi.js", () => ({
+  ValidationError: class ValidationError extends Error {},
   getPendingVideos: vi.fn(async () => [{ videoId: "v1" }]),
   submitTranscriptResult: vi.fn(async ({ videoId }) => ({ videoId, status: "reported", lineNotified: true })),
   getVideoDetail: vi.fn(async ({ videoId }) =>
@@ -16,7 +17,7 @@ vi.mock("../src/transcriptApi.js", () => ({
 }));
 
 const { createStore } = await import("../src/lib/dynamoStore.js");
-const { getPendingVideos, submitTranscriptResult, getVideoDetail, getVideosByIds } = await import(
+const { getPendingVideos, submitTranscriptResult, getVideoDetail, getVideosByIds, ValidationError } = await import(
   "../src/transcriptApi.js"
 );
 const { handler } = await import("../src/transcriptApiLambda.js");
@@ -82,6 +83,33 @@ describe("transcriptApiLambda", () => {
     });
 
     expect(res.statusCode).toBe(400);
+  });
+
+  it("入力検証エラーは400を返す（issue #203）", async () => {
+    submitTranscriptResult.mockRejectedValueOnce(new ValidationError("videoId is required"));
+
+    const res = await handler({
+      headers: { "x-api-key": "secret" },
+      requestContext: { http: { method: "POST" } },
+      rawPath: "/transcripts",
+      body: JSON.stringify({ transcript: "本文" }),
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(JSON.parse(res.body)).toEqual({ error: "videoId is required" });
+  });
+
+  it("入力検証以外のエラーは握り潰さない（500として監視に残す）", async () => {
+    submitTranscriptResult.mockRejectedValueOnce(new Error("dynamo down"));
+
+    await expect(
+      handler({
+        headers: { "x-api-key": "secret" },
+        requestContext: { http: { method: "POST" } },
+        rawPath: "/transcripts",
+        body: JSON.stringify({ videoId: "v1", transcript: "本文" }),
+      }),
+    ).rejects.toThrow("dynamo down");
   });
 
   it("未定義のパスは404を返す", async () => {

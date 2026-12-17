@@ -12,7 +12,11 @@ const SYSTEM_PROMPT = `あなたはYouTube動画の文字起こしを要約す�
 
 const GEMINI_MODEL = "gemini-2.5-flash";
 
-export async function summarizeTranscript(title, description, transcript, apiKey, { fetchImpl = fetch } = {}) {
+// パース失敗時にログへ残す応答本文の最大文字数。全文だとCloudWatch Logsを
+// 圧迫しうるため、先頭のみ残す（issue #207）。
+const MAX_LOGGED_RESPONSE_CHARS = 500;
+
+export async function summarizeTranscript(title, description, transcript, apiKey, { fetchImpl = fetch, logger = console } = {}) {
   const truncated = transcript.slice(0, MAX_TRANSCRIPT_CHARS);
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`;
   const res = await fetchImpl(url, {
@@ -31,7 +35,17 @@ export async function summarizeTranscript(title, description, transcript, apiKey
   }
   const data = await res.json();
   const text = data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
-  const parsed = JSON.parse(text);
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    // 原因調査のため、応答本文の先頭をログへ残してから再throwする（issue #207）。
+    // APIキーはURL側にあり応答本文には含まれない。
+    logger.error(
+      `LLM応答のJSONパースに失敗しました（全${text.length}文字、先頭${MAX_LOGGED_RESPONSE_CHARS}文字）: ${text.slice(0, MAX_LOGGED_RESPONSE_CHARS)}`,
+    );
+    throw error;
+  }
   return {
     summary: parsed.summary,
     importance: parsed.importance,

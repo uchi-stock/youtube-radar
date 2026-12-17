@@ -1,5 +1,5 @@
 import { createStore } from "./lib/dynamoStore.js";
-import { getPendingVideos, getVideoDetail, getVideosByIds, submitTranscriptResult } from "./transcriptApi.js";
+import { getPendingVideos, getVideoDetail, getVideosByIds, submitTranscriptResult, ValidationError } from "./transcriptApi.js";
 
 // GET /videos?ids=...で一度に問い合わせられる件数の上限。認証不要の公開エンドポイントのため、
 // 過大なリクエストによるDynamoDB読み取りコスト・レイテンシの増大を避ける。
@@ -59,13 +59,21 @@ async function handlePostTranscript(event, store) {
   } catch {
     return jsonResponse(400, { error: "invalid JSON body" });
   }
-  const result = await submitTranscriptResult({
-    store,
-    env: process.env,
-    videoId: body.videoId,
-    transcript: body.transcript,
-    status: body.status,
-  });
+  let result;
+  try {
+    result = await submitTranscriptResult({
+      store,
+      env: process.env,
+      videoId: body.videoId,
+      transcript: body.transcript,
+      status: body.status,
+    });
+  } catch (error) {
+    if (error instanceof ValidationError) {
+      return jsonResponse(400, { error: error.message });
+    }
+    throw error;
+  }
   if (result.status === "not_registered") {
     return jsonResponse(404, result);
   }

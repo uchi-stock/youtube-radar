@@ -94,6 +94,39 @@ describe("App videoList", () => {
     expect(screen.queryByText("動画1")).not.toBeInTheDocument();
   });
 
+  it("高速にチャンネルを切り替えても古い応答が画面を上書きしない（issue #200）", async () => {
+    vi.mocked(googleAuth.requestAccessToken).mockResolvedValue("token-123");
+    vi.mocked(youtubeApi.fetchSubscribedChannels).mockResolvedValue([
+      { channelId: "UC1", title: "チャンネルA", thumbnailUrl: "" },
+      { channelId: "UC2", title: "チャンネルB", thumbnailUrl: "" },
+    ]);
+    mockUserInfo();
+    let resolveA!: (videos: (typeof MOCK_VIDEO)[]) => void;
+    vi.mocked(channelVideos.fetchChannelVideos).mockImplementation((channelId: string) =>
+      channelId === "UC1"
+        ? new Promise((resolve) => {
+            resolveA = resolve;
+          })
+        : Promise.resolve([{ ...MOCK_VIDEO, videoId: "v2", title: "動画B" }]),
+    );
+    const user = userEvent.setup();
+
+    render(<App />);
+    await user.click(screen.getByRole("button", { name: "Googleでログイン" }));
+    await waitFor(() => expect(screen.getByText("チャンネルA")).toBeInTheDocument());
+
+    // Aの取得が終わる前に戻ってBを開く
+    await user.click(screen.getByRole("button", { name: "チャンネルA" }));
+    await user.click(screen.getByRole("button", { name: "← チャンネル一覧に戻る" }));
+    await user.click(screen.getByRole("button", { name: "チャンネルB" }));
+    await waitFor(() => expect(screen.getByText("動画B")).toBeInTheDocument());
+
+    // 後からAの応答が解決してもBの画面のまま
+    resolveA([MOCK_VIDEO]);
+    await waitFor(() => expect(screen.getByText("動画B")).toBeInTheDocument());
+    expect(screen.queryByText("動画1")).not.toBeInTheDocument();
+  });
+
   it("動画一覧の取得に失敗した場合はエラーメッセージを表示する", async () => {
     vi.mocked(googleAuth.requestAccessToken).mockResolvedValue("token-123");
     vi.mocked(youtubeApi.fetchSubscribedChannels).mockResolvedValue([
