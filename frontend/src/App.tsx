@@ -1,32 +1,23 @@
-import { useEffect, useState } from "react";
-import { requestAccessToken, revokeAccessToken } from "./googleAuth";
-import { fetchGoogleUserInfo, type GoogleUserInfo } from "./googleUserInfo";
+import { useState } from "react";
 import ChannelList from "./ChannelList";
 import formatBuildTime from "./formatBuildTime"; // symlink
 import LoginScreen from "./LoginScreen";
-import { clearLoginPreference, loadLoginPreference, saveLoginPreference } from "./loginPreference";
 import ServiceWorkerRegistration from "./ServiceWorkerRegistration"; // symlink
-import { syncChannels } from "./syncChannels";
 import UpdateNotifier from "./UpdateNotifier"; // symlink
 import UserMenu from "./UserMenu";
 import VideoList from "./VideoList";
-import { toErrorMessage } from "./errorMessage";
 import { useChannelVideos } from "./hooks/useChannelVideos";
-import { fetchSubscribedChannels, type SubscribedChannel } from "./youtubeApi";
-
-type Status = "idle" | "loading" | "loaded" | "error";
+import { useLogin } from "./hooks/useLogin";
 
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
 const TRANSCRIPT_API_BASE_URL = import.meta.env.VITE_TRANSCRIPT_API_BASE_URL as string | undefined;
 
 export default function App() {
-  const [status, setStatus] = useState<Status>("idle");
-  const [channels, setChannels] = useState<SubscribedChannel[]>([]);
-  const [userInfo, setUserInfo] = useState<GoogleUserInfo | null>(null);
-  const [accessToken, setAccessToken] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
-  const [returningUser, setReturningUser] = useState(() => loadLoginPreference());
+  const { status, channels, userInfo, accessToken, errorMessage, returningUser, login, logout } = useLogin(
+    GOOGLE_CLIENT_ID,
+    TRANSCRIPT_API_BASE_URL,
+  );
   const {
     selectedChannel,
     videos,
@@ -43,80 +34,10 @@ export default function App() {
     reset: resetChannelVideos,
   } = useChannelVideos(accessToken, TRANSCRIPT_API_BASE_URL);
 
-  // silent: trueの場合、GISの`prompt: ""`によるサイレント再ログイン（再訪問時、
-  // Googleのログインセッションが有効であればポップアップを出さずにトークンを再取得する）。
-  // 失敗しても無音でフォールバックし、通常のログイン前画面を表示する（エラー表示はしない）。
-  async function attemptLogin(silent: boolean) {
-    if (!GOOGLE_CLIENT_ID) {
-      if (silent) return;
-      setStatus("error");
-      setErrorMessage("Google Client IDが設定されていません（VITE_GOOGLE_CLIENT_ID）");
-      return;
-    }
-    setStatus("loading");
-    if (!silent) {
-      setErrorMessage(null);
-    }
-    try {
-      const token = await requestAccessToken(GOOGLE_CLIENT_ID, { silent });
-      setAccessToken(token);
-      const [channelsResult, userInfoResult] = await Promise.all([
-        fetchSubscribedChannels(token),
-        fetchGoogleUserInfo(token),
-      ]);
-      setChannels(channelsResult);
-      setUserInfo(userInfoResult);
-      if (userInfoResult.picture) {
-        saveLoginPreference({ name: userInfoResult.name, picture: userInfoResult.picture });
-        setReturningUser({ name: userInfoResult.name, picture: userInfoResult.picture });
-      }
-      setStatus("loaded");
-
-      // チャンネル一覧のbackendへの同期はベストエフォート。失敗してもログイン自体は成功させる。
-      if (TRANSCRIPT_API_BASE_URL) {
-        syncChannels(channelsResult, token, TRANSCRIPT_API_BASE_URL).catch((error) => {
-          console.error("チャンネル一覧の同期に失敗しました", error);
-        });
-      }
-    } catch (error) {
-      if (silent) {
-        setStatus("idle");
-        return;
-      }
-      setStatus("error");
-      setErrorMessage(toErrorMessage(error));
-    }
-  }
-
-  // 再訪問時（以前ログイン済みの記録がある場合）、マウント時に一度だけサイレント
-  // 再ログインを試みる。Googleセッションが有効な間はログインボタンを押す操作を省略できる。
-  useEffect(() => {
-    if (returningUser) {
-      // マウント時に一度だけサイレント取得を試みる（外部システムとの同期）
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      void attemptLogin(true);
-    }
-    // attemptLoginは毎回作り直されるため依存に入れない
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  async function handleLogin() {
-    await attemptLogin(false);
-  }
-
   async function handleLogout() {
     resetChannelVideos();
-    if (accessToken) {
-      await revokeAccessToken(accessToken);
-    }
-    setAccessToken(null);
-    setChannels([]);
-    setUserInfo(null);
-    setStatus("idle");
-    setErrorMessage(null);
+    await logout();
     setUserMenuOpen(false);
-    clearLoginPreference();
-    setReturningUser(null);
   }
 
   return (
@@ -141,7 +62,7 @@ export default function App() {
       </div>
 
       {status !== "loaded" && (
-        <LoginScreen status={status} returningUser={returningUser} errorMessage={errorMessage} onLogin={handleLogin} />
+        <LoginScreen status={status} returningUser={returningUser} errorMessage={errorMessage} onLogin={login} />
       )}
 
       {status === "loaded" && !selectedChannel && (
