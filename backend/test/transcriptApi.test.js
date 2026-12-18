@@ -12,10 +12,12 @@ const env = {
   LINE_USER_ID: "line-user",
 };
 
-function fakeStore({ pending = [], items = {} } = {}) {
+function fakeStore({ pending = [], failed = [], notFound = [], items = {} } = {}) {
   return {
     loadByStatus: vi.fn(async (status) => {
       if (status === VIDEO_STATUS.PENDING) return pending;
+      if (status === VIDEO_STATUS.FAILED) return failed;
+      if (status === VIDEO_STATUS.TRANSCRIPT_NOT_FOUND) return notFound;
       return [];
     }),
     getStatus: vi.fn(async (videoId) => items[videoId]),
@@ -32,6 +34,36 @@ describe("getPendingVideos", () => {
     const videos = await getPendingVideos({ store, maxVideosPerRun: 1 });
 
     expect(videos).toEqual([video]);
+  });
+
+  it("間隔が空いたFAILEDとTRANSCRIPT_NOT_FOUNDをリトライ対象に含める（issue #199）", async () => {
+    const now = Date.parse("2026-09-10T00:00:00Z");
+    const store = fakeStore({
+      pending: [video],
+      failed: [
+        { videoId: "old-failed", status: VIDEO_STATUS.FAILED, retryCount: 1, updatedAt: "2026-09-09T00:00:00Z" },
+        { videoId: "fresh-failed", status: VIDEO_STATUS.FAILED, retryCount: 1, updatedAt: "2026-09-09T23:00:00Z" },
+        { videoId: "exhausted", status: VIDEO_STATUS.FAILED, retryCount: 5, updatedAt: "2026-08-01T00:00:00Z" },
+      ],
+      notFound: [
+        { videoId: "old-not-found", status: VIDEO_STATUS.TRANSCRIPT_NOT_FOUND, retryCount: 1, updatedAt: "2026-09-06T00:00:00Z" },
+        { videoId: "fresh-not-found", status: VIDEO_STATUS.TRANSCRIPT_NOT_FOUND, retryCount: 1, updatedAt: "2026-09-09T00:00:00Z" },
+      ],
+    });
+
+    const videos = await getPendingVideos({ store, now });
+
+    expect(videos.map((v) => v.videoId)).toEqual(["v1", "old-not-found", "old-failed"]);
+  });
+
+  it("retryCountやupdatedAtが無い旧レコードもリトライ対象にする", async () => {
+    const store = fakeStore({
+      failed: [{ videoId: "legacy", status: VIDEO_STATUS.FAILED }],
+    });
+
+    const videos = await getPendingVideos({ store, now: Date.parse("2026-09-10T00:00:00Z") });
+
+    expect(videos.map((v) => v.videoId)).toEqual(["legacy"]);
   });
 });
 

@@ -21,7 +21,33 @@ function isAuthorized(event) {
 // エンドポイント（処理状態・要約・タグのみを返す非秘匿データのため）。他のパスはRaspberry Pi
 // 専用のため認証が必須。
 function isPublicPath(method, path) {
-  return method === "GET" && (path === "/videos" || path.startsWith("/videos/"));
+  return (
+    (method === "GET" && (path === "/videos" || path.startsWith("/videos/"))) ||
+    (method === "POST" && path === "/client-errors")
+  );
+}
+
+// frontendのErrorBoundaryが捕捉した例外を受け取り、CloudWatch Logsへ構造化ログとして残す
+// （issue #198）。認証不要の公開エンドポイントのため、受け取る項目と長さを制限し、
+// ログ汚染・過大なペイロードを防ぐ。個人情報は送らない前提で、URLはパス部分だけ残す。
+const CLIENT_ERROR_LIMITS = { message: 500, stack: 4000, componentStack: 2000, path: 200 };
+export function sanitizeClientError(body) {
+  if (!body || typeof body.message !== "string" || !body.message) return null;
+  const pick = (key) => (typeof body[key] === "string" ? body[key].slice(0, CLIENT_ERROR_LIMITS[key]) : undefined);
+  return { message: pick("message"), stack: pick("stack"), componentStack: pick("componentStack"), path: pick("path") };
+}
+
+function handleClientError(event) {
+  let body;
+  try {
+    body = JSON.parse(event.body ?? "{}");
+  } catch {
+    return jsonResponse(400, { error: "invalid JSON body" });
+  }
+  const report = sanitizeClientError(body);
+  if (!report) return jsonResponse(400, { error: "message is required" });
+  console.error(JSON.stringify({ event: "client_error", ...report }));
+  return { statusCode: 204, headers: {}, body: "" };
 }
 
 async function handleListVideos(event, store) {
@@ -98,6 +124,9 @@ export async function handler(event) {
   }
   if (method === "GET" && path === "/pending") {
     return handleGetPending(store);
+  }
+  if (method === "POST" && path === "/client-errors") {
+    return handleClientError(event);
   }
   if (method === "POST" && path === "/transcripts") {
     return handlePostTranscript(event, store);
