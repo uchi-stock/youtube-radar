@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from "react";
-import { fetchChannelVideos, type ChannelVideo } from "./channelVideos";
+import { useEffect, useState } from "react";
 import { requestAccessToken, revokeAccessToken } from "./googleAuth";
 import { fetchGoogleUserInfo, type GoogleUserInfo } from "./googleUserInfo";
 import ChannelList from "./ChannelList";
@@ -10,13 +9,12 @@ import ServiceWorkerRegistration from "./ServiceWorkerRegistration"; // symlink
 import { syncChannels } from "./syncChannels";
 import UpdateNotifier from "./UpdateNotifier"; // symlink
 import UserMenu from "./UserMenu";
-import VideoList, { type VideoDetailEntry } from "./VideoList";
-import { fetchVideoDetail } from "./videoDetail";
-import { fetchVideoTags } from "./videoTags";
+import VideoList from "./VideoList";
+import { toErrorMessage } from "./errorMessage";
+import { useChannelVideos } from "./hooks/useChannelVideos";
 import { fetchSubscribedChannels, type SubscribedChannel } from "./youtubeApi";
 
 type Status = "idle" | "loading" | "loaded" | "error";
-type VideosStatus = "idle" | "loading" | "loaded" | "error";
 
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined;
 const TRANSCRIPT_API_BASE_URL = import.meta.env.VITE_TRANSCRIPT_API_BASE_URL as string | undefined;
@@ -27,19 +25,23 @@ export default function App() {
   const [userInfo, setUserInfo] = useState<GoogleUserInfo | null>(null);
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [selectedChannel, setSelectedChannel] = useState<SubscribedChannel | null>(null);
-  const [videos, setVideos] = useState<ChannelVideo[]>([]);
-  const [videosStatus, setVideosStatus] = useState<VideosStatus>("idle");
-  const [videosErrorMessage, setVideosErrorMessage] = useState<string | null>(null);
-  const [expandedVideoId, setExpandedVideoId] = useState<string | null>(null);
-  const [videoDetails, setVideoDetails] = useState<Record<string, VideoDetailEntry>>({});
-  const [videoTags, setVideoTags] = useState<Record<string, string[]>>({});
-  const [selectedTags, setSelectedTags] = useState<Set<string>>(new Set());
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [returningUser, setReturningUser] = useState(() => loadLoginPreference());
-  // チャンネル選択のたびに進めるリクエスト世代。古いリクエストの応答が後から
-  // 解決しても、現在の画面を上書きしないためのstale-response guard（issue #200）。
-  const channelRequestRef = useRef(0);
+  const {
+    selectedChannel,
+    videos,
+    videosStatus,
+    videosErrorMessage,
+    expandedVideoId,
+    videoDetails,
+    videoTags,
+    selectedTags,
+    selectChannel: handleSelectChannel,
+    backToChannels: handleBackToChannels,
+    toggleTag: handleToggleTag,
+    toggleVideo: handleToggleVideo,
+    reset: resetChannelVideos,
+  } = useChannelVideos(accessToken, TRANSCRIPT_API_BASE_URL);
 
   // silent: trueの場合、GISの`prompt: ""`によるサイレント再ログイン（再訪問時、
   // Googleのログインセッションが有効であればポップアップを出さずにトークンを再取得する）。
@@ -82,7 +84,7 @@ export default function App() {
         return;
       }
       setStatus("error");
-      setErrorMessage(error instanceof Error ? error.message : String(error));
+      setErrorMessage(toErrorMessage(error));
     }
   }
 
@@ -90,8 +92,11 @@ export default function App() {
   // 再ログインを試みる。Googleセッションが有効な間はログインボタンを押す操作を省略できる。
   useEffect(() => {
     if (returningUser) {
-      attemptLogin(true);
+      // マウント時に一度だけサイレント取得を試みる（外部システムとの同期）
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      void attemptLogin(true);
     }
+    // attemptLoginは毎回作り直されるため依存に入れない
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -100,7 +105,7 @@ export default function App() {
   }
 
   async function handleLogout() {
-    channelRequestRef.current += 1;
+    resetChannelVideos();
     if (accessToken) {
       await revokeAccessToken(accessToken);
     }
@@ -109,96 +114,9 @@ export default function App() {
     setUserInfo(null);
     setStatus("idle");
     setErrorMessage(null);
-    setSelectedChannel(null);
-    setVideos([]);
-    setVideosStatus("idle");
-    setVideosErrorMessage(null);
     setUserMenuOpen(false);
     clearLoginPreference();
     setReturningUser(null);
-  }
-
-  async function handleSelectChannel(channel: SubscribedChannel) {
-    const requestId = ++channelRequestRef.current;
-    const isCurrent = () => channelRequestRef.current === requestId;
-    setSelectedChannel(channel);
-    setVideosStatus("loading");
-    setVideosErrorMessage(null);
-    setVideoTags({});
-    setSelectedTags(new Set());
-    try {
-      const result = await fetchChannelVideos(channel.channelId, accessToken as string);
-      if (!isCurrent()) return;
-      setVideos(result);
-      setVideosStatus("loaded");
-
-      // タグの取得はベストエフォート。失敗しても動画一覧自体は表示する（絞り込みチップが
-      // 出ないだけで、一覧の閲覧自体は継続できるようにするため）。
-      if (TRANSCRIPT_API_BASE_URL) {
-        fetchVideoTags(
-          result.map((v) => v.videoId),
-          TRANSCRIPT_API_BASE_URL,
-        )
-          .then((tagsMap) => {
-            if (isCurrent()) {
-              setVideoTags(Object.fromEntries(tagsMap));
-            }
-          })
-          .catch((error) => {
-            console.error("動画タグの取得に失敗しました", error);
-          });
-      }
-    } catch (error) {
-      if (!isCurrent()) return;
-      setVideosStatus("error");
-      setVideosErrorMessage(error instanceof Error ? error.message : String(error));
-    }
-  }
-
-  function handleBackToChannels() {
-    channelRequestRef.current += 1;
-    setSelectedChannel(null);
-    setVideos([]);
-    setVideosStatus("idle");
-    setVideosErrorMessage(null);
-    setExpandedVideoId(null);
-    setVideoDetails({});
-    setVideoTags({});
-    setSelectedTags(new Set());
-  }
-
-  function handleToggleTag(tag: string) {
-    setSelectedTags((prev) => {
-      const next = new Set(prev);
-      if (next.has(tag)) {
-        next.delete(tag);
-      } else {
-        next.add(tag);
-      }
-      return next;
-    });
-  }
-
-  async function handleToggleVideo(videoId: string) {
-    if (expandedVideoId === videoId) {
-      setExpandedVideoId(null);
-      return;
-    }
-    setExpandedVideoId(videoId);
-
-    if (!TRANSCRIPT_API_BASE_URL || videoDetails[videoId]) {
-      return;
-    }
-    setVideoDetails((prev) => ({ ...prev, [videoId]: { state: "loading" } }));
-    try {
-      const detail = await fetchVideoDetail(videoId, TRANSCRIPT_API_BASE_URL);
-      setVideoDetails((prev) => ({ ...prev, [videoId]: { state: "loaded", detail } }));
-    } catch (error) {
-      setVideoDetails((prev) => ({
-        ...prev,
-        [videoId]: { state: "error", errorMessage: error instanceof Error ? error.message : String(error) },
-      }));
-    }
   }
 
   return (

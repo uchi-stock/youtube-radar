@@ -17,6 +17,11 @@
     {
       "matchDepNames": ["bamiyanapp/dev-standards"],
       "groupName": "dev-standards"
+    },
+    {
+      "matchDepNames": ["monocart-reporter"],
+      "allowedVersions": "<2.14.0",
+      "description": "2.14以降はmonocart-coverage-reports v3系へ移行し、E2Eカバレッジ計測が変わってCI（閾値80%）が失敗する（PR #232・#271で確認）。v3対応を検証するまで2.13系に留める"
     }
   ]
 }

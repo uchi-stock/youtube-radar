@@ -1,3 +1,4 @@
+import { timingSafeEqual } from "node:crypto";
 import { createStore } from "./lib/dynamoStore.js";
 import { getPendingVideos, getVideoDetail, getVideosByIds, submitTranscriptResult, ValidationError } from "./transcriptApi.js";
 
@@ -14,7 +15,13 @@ function jsonResponse(statusCode, body) {
 function isAuthorized(event) {
   const headers = event.headers ?? {};
   const apiKey = headers["x-api-key"] ?? headers["X-Api-Key"];
-  return Boolean(process.env.PI_API_KEY) && apiKey === process.env.PI_API_KEY;
+  const expected = process.env.PI_API_KEY;
+  if (!expected || typeof apiKey !== "string") {
+    return false;
+  }
+  const apiKeyBuffer = Buffer.from(apiKey);
+  const expectedBuffer = Buffer.from(expected);
+  return apiKeyBuffer.length === expectedBuffer.length && timingSafeEqual(apiKeyBuffer, expectedBuffer);
 }
 
 // GET /videos・GET /videos/{videoId}は、frontendがブラウザから直接呼ぶ読み取り専用の公開

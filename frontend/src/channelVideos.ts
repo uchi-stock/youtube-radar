@@ -131,7 +131,7 @@ async function getRecentVideos(
   }));
 }
 
-async function getVideoDetailsMap(
+export async function getVideoDetailsMap(
   videoIds: string[],
   accessToken: string,
   fetchImpl: typeof fetch,
@@ -139,16 +139,26 @@ async function getVideoDetailsMap(
   if (videoIds.length === 0) {
     return new Map();
   }
-  const params = new URLSearchParams({ part: "snippet,contentDetails,statistics", id: videoIds.join(",") });
-  const res = await fetchImpl(`${VIDEOS_URL}?${params.toString()}`, {
-    headers: { authorization: `Bearer ${accessToken}` },
-  });
-  if (!res.ok) {
-    throw new Error(`動画メタ情報の取得に失敗しました: HTTP ${res.status}`);
+  // YouTube Data APIのvideos.listは1リクエストあたり50件まで（#208）。
+  const chunks: string[][] = [];
+  for (let i = 0; i < videoIds.length; i += 50) {
+    chunks.push(videoIds.slice(i, i + 50));
   }
-  const data: VideosListResponse = await res.json();
+  const chunkMaps = await Promise.all(
+    chunks.map(async (chunk) => {
+      const params = new URLSearchParams({ part: "snippet,contentDetails,statistics", id: chunk.join(",") });
+      const res = await fetchImpl(`${VIDEOS_URL}?${params.toString()}`, {
+        headers: { authorization: `Bearer ${accessToken}` },
+      });
+      if (!res.ok) {
+        throw new Error(`動画メタ情報の取得に失敗しました: HTTP ${res.status}`);
+      }
+      const data: VideosListResponse = await res.json();
+      return data.items ?? [];
+    }),
+  );
   return new Map(
-    (data.items ?? []).map((item) => [
+    chunkMaps.flat().map((item) => [
       item.id,
       {
         viewCount: Number(item.statistics?.viewCount ?? 0),
