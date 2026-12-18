@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { fetchChannelVideos } from "./channelVideos";
+import { fetchChannelVideos, getVideoDetailsMap } from "./channelVideos";
 
 function jsonResponse(body: unknown, ok = true) {
   return { ok, status: ok ? 200 : 401, json: async () => body } as Response;
@@ -101,5 +101,18 @@ describe("fetchChannelVideos", () => {
     const fetchImpl = vi.fn().mockResolvedValueOnce(jsonResponse({}, false));
 
     await expect(fetchChannelVideos("UC1", "token-123", fetchImpl)).rejects.toThrow("HTTP 401");
+  });
+});
+
+describe("getVideoDetailsMap", () => {
+  it("50件を超える場合は50件ごとに分割して取得する（#208）", async () => {
+    const ids = Array.from({ length: 60 }, (_, i) => `v${i}`);
+    const fetchImpl = vi.fn().mockImplementation(async (url: string) => {
+      const chunkIds = new URL(url).searchParams.get("id")!.split(",");
+      return jsonResponse({ items: chunkIds.map((id) => ({ id })) });
+    });
+    const details = await getVideoDetailsMap(ids, "token-123", fetchImpl);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(details.size).toBe(60);
   });
 });
