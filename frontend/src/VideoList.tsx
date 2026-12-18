@@ -116,7 +116,7 @@ function VideoListItem({ video, isExpanded, detailEntry, onToggle, transcriptApi
         className="btn btn-link p-0 text-decoration-none text-reset d-flex flex-column align-items-start w-100 text-start"
         onClick={onToggle}
       >
-        {video.thumbnailUrl && <img src={video.thumbnailUrl} alt="" className="w-100 rounded" />}
+        {video.thumbnailUrl && <img src={video.thumbnailUrl} alt={video.title} className="w-100 rounded" />}
         <small className="mt-1">{video.title}</small>
         <small className="text-muted">
           {formatViewCount(video.viewCount)}
