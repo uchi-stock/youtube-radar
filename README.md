@@ -1,6 +1,6 @@
 # youtube-radar
 
-お気に入りのYouTubeチャンネルをAIが定期巡回し、新着動画の文字起こしをLLMで要約・重要度判定してLINEへ通知するアプリ。詳細な仕様は[`docs/product-spec.md`](docs/product-spec.md)を参照する。
+お気に入りのYouTubeチャンネルをAIが定期巡回し、新着動画の文字起こしをLLMで要約・重要度判定してLINEへ通知するアプリ。詳細な仕様は[`docs/product-spec.md`](docs/product-spec.md)、APIのクォータとコストの試算は[`docs/quota-and-cost.md`](docs/quota-and-cost.md)を参照する。
 
 現在はPhase 1（YouTubeのチャンネル登録一覧を対象にしたE2Eパイプライン、[Issue #1](https://github.com/uchi-stock/youtube-radar/issues/1)）を実装中。
 
