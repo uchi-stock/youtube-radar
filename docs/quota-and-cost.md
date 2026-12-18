@@ -1,10 +1,10 @@
 # YouTube Data API・Gemini APIのクォータとコストの試算
 
 Issue #141 の試算と、上限に近づいたときの検知・アラート方針を記録する。
-数値は現行コード（`backend/src/lib/youtube.js`、`backend/src/lib/summarize.js`、
-`backend/serverless.yml`）から数えたもので、API側の単価やクォータ上限は
-変わりうるため、判断の前に公式ドキュメントとGoogle Cloud Consoleの
-実績で確認すること。
+数値は現行コードから数えたものである。対象は
+`backend/src/lib/youtube.js`、`backend/src/lib/summarize.js`、
+`backend/serverless.yml` である。API側の単価やクォータ上限は変わりうる。
+判断の前に、公式ドキュメントとGoogle Cloud Consoleの実績で確認すること。
 
 ## YouTube Data API（新着検知）
 
