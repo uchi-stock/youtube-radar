@@ -174,4 +174,28 @@ describe("transcriptApiLambda", () => {
     expect(res.statusCode).toBe(200);
     expect(getVideosByIds).toHaveBeenCalledWith(expect.objectContaining({ videoIds: [] }));
   });
+
+  it("POST /client-errorsは認証なしで受け取り、構造化ログへ残す（issue #198）", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await handler({
+      headers: {},
+      requestContext: { http: { method: "POST" } },
+      rawPath: "/client-errors",
+      body: JSON.stringify({ message: "boom", path: "/", extra: "drop" }),
+    });
+    expect(res.statusCode).toBe(204);
+    const logged = JSON.parse(spy.mock.calls[0][0]);
+    expect(logged).toEqual({ event: "client_error", message: "boom", path: "/" });
+    spy.mockRestore();
+  });
+
+  it("POST /client-errorsはmessageが無いと400を返す", async () => {
+    const res = await handler({
+      headers: {},
+      requestContext: { http: { method: "POST" } },
+      rawPath: "/client-errors",
+      body: JSON.stringify({ path: "/" }),
+    });
+    expect(res.statusCode).toBe(400);
+  });
 });

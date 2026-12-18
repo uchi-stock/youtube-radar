@@ -16,10 +16,39 @@ export class ValidationError extends Error {
   }
 }
 
-// Raspberry Piへ渡す未処理動画一覧（PENDING）を返す。
-export async function getPendingVideos({ store, maxVideosPerRun = Infinity }) {
-  const pending = await store.loadByStatus(VIDEO_STATUS.PENDING);
-  return pending.slice(0, maxVideosPerRun);
+// リトライ方針（issue #199）。一時障害でFAILEDになった動画と、字幕が後から
+// 生成されるTRANSCRIPT_NOT_FOUNDの動画を、間隔を空けて再処理対象へ戻す。
+// 無制限に繰り返さないよう回数上限を設け、上限到達後はその状態で確定する。
+// FAILEDは一時障害からの回復を待つため6時間から倍々に延ばし（上限7日）、
+// TRANSCRIPT_NOT_FOUNDは字幕生成を待つため72時間間隔にする。
+export const RETRY_POLICY = {
+  [VIDEO_STATUS.FAILED]: { maxRetries: 5, baseIntervalMs: 6 * 60 * 60 * 1000, maxIntervalMs: 7 * 24 * 60 * 60 * 1000 },
+  [VIDEO_STATUS.TRANSCRIPT_NOT_FOUND]: { maxRetries: 3, baseIntervalMs: 72 * 60 * 60 * 1000, maxIntervalMs: 72 * 60 * 60 * 1000 },
+};
+
+function retryDue(item, now) {
+  const policy = RETRY_POLICY[item.status];
+  if (!policy) return false;
+  const retryCount = item.retryCount ?? 0;
+  if (retryCount >= policy.maxRetries) return false;
+  const updatedAt = Date.parse(item.updatedAt ?? "");
+  if (Number.isNaN(updatedAt)) return true; // 旧レコードは十分古いものとして扱う
+  const interval = Math.min(policy.baseIntervalMs * 2 ** Math.max(retryCount - 1, 0), policy.maxIntervalMs);
+  return now - updatedAt >= interval;
+}
+
+// Raspberry Piへ渡す未処理動画一覧を返す。PENDINGに加え、リトライ時期が
+// 来たFAILED / TRANSCRIPT_NOT_FOUNDも含める（PENDINGを優先する）。
+export async function getPendingVideos({ store, maxVideosPerRun = Infinity, now = Date.now() }) {
+  const [pending, failed, notFound] = await Promise.all([
+    store.loadByStatus(VIDEO_STATUS.PENDING),
+    store.loadByStatus(VIDEO_STATUS.FAILED),
+    store.loadByStatus(VIDEO_STATUS.TRANSCRIPT_NOT_FOUND),
+  ]);
+  const retries = [...failed, ...notFound]
+    .filter((item) => retryDue(item, now))
+    .sort((a, b) => String(a.updatedAt ?? "").localeCompare(String(b.updatedAt ?? "")));
+  return [...pending, ...retries].slice(0, maxVideosPerRun);
 }
 
 // frontend（ブラウザ）から動画タップ時に呼ばれる、処理状態・要約の読み取り専用参照。
@@ -65,7 +94,9 @@ export async function submitTranscriptResult({ store, env, deps = {}, logger = c
   const { channelName, title, publishedAt, description } = item;
 
   if (status === "NOT_FOUND" || !transcript) {
-    await store.setStatus(videoId, VIDEO_STATUS.TRANSCRIPT_NOT_FOUND, { channelName, title, publishedAt });
+    await store.setStatus(videoId, VIDEO_STATUS.TRANSCRIPT_NOT_FOUND, {
+      channelName, title, publishedAt, description, retryCount: (item.retryCount ?? 0) + 1,
+    });
     return { videoId, status: "not_found" };
   }
 
@@ -86,7 +117,9 @@ export async function submitTranscriptResult({ store, env, deps = {}, logger = c
   } catch (error) {
     logger.error(`[${videoId}] 処理に失敗しました: ${error.message}`);
     await store
-      .setStatus(videoId, VIDEO_STATUS.FAILED, { channelName, title, publishedAt, error: error.message })
+      .setStatus(videoId, VIDEO_STATUS.FAILED, {
+        channelName, title, publishedAt, description, error: error.message, retryCount: (item.retryCount ?? 0) + 1,
+      })
       .catch(() => {});
     return { videoId, status: "failed", error: error.message };
   }
