@@ -167,6 +167,7 @@ export default function VideoList({
               key={tag}
               type="button"
               className={`btn btn-sm ${selectedTags.has(tag) ? "btn-primary" : "btn-outline-secondary"}`}
+              aria-pressed={selectedTags.has(tag)}
               onClick={() => onToggleTag(tag)}
             >
               {tag}
