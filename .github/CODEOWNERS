@@ -20,3 +20,9 @@
 # 依存更新の経路（共通設定の取り込み、サブモジュール）
 /renovate.json @bamiyanapp
 /dev-standards @bamiyanapp
+
+# インフラ・認証・認可（自動マージせず手動確認。方針: riskの高い変更は人の承認を残す）
+/backend/serverless.yml @bamiyanapp
+/frontend/serverless.yml @bamiyanapp
+/backend/src/lib/verifyGoogleAccessToken.js @bamiyanapp
+/frontend/src/googleAuth.ts @bamiyanapp
