@@ -27,7 +27,7 @@ export async function fetchVideoDetail(
   apiBaseUrl: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<VideoDetail | null> {
-  const res = await fetchImpl(`${apiBaseUrl.replace(/\/$/, "")}/videos/${videoId}`);
+  const res = await fetchImpl(`${apiBaseUrl.replace(/\/+$/, "")}/videos/${encodeURIComponent(videoId)}`);
   if (res.status === 404) {
     return null;
   }
