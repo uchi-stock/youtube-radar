@@ -58,14 +58,23 @@ const EMPTY_DETAIL: VideoStatDetail = {
   captionAvailable: false,
 };
 
-// ISO 8601形式（例: "PT1H2M3S"）の動画の長さを秒数に変換する。
+// ISO 8601形式（例: "PT1H2M3S"、24時間超の配信アーカイブ等では "P1DT2H3M4S"）の
+// 動画の長さを秒数に変換する。週・日の指定も受ける。
 function parseIsoDuration(duration: string): number {
-  const match = duration.match(/^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/);
-  if (!match) {
+  const dateMatch = duration.match(/^P(?:(\d+)W)?(?:(\d+)D)?(?:T(.+))?$/);
+  const timeMatch = dateMatch?.[3]?.match(/^(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?$/);
+  if (!dateMatch || (dateMatch[3] !== undefined && !timeMatch)) {
     return 0;
   }
-  const [, hours, minutes, seconds] = match;
-  return Number(hours ?? 0) * 3600 + Number(minutes ?? 0) * 60 + Number(seconds ?? 0);
+  const [, weeks, days] = dateMatch;
+  const [, hours, minutes, seconds] = timeMatch ?? [];
+  return Math.floor(
+    Number(weeks ?? 0) * 604800 +
+      Number(days ?? 0) * 86400 +
+      Number(hours ?? 0) * 3600 +
+      Number(minutes ?? 0) * 60 +
+      Number(seconds ?? 0),
+  );
 }
 
 function formatDuration(totalSeconds: number): string {
