@@ -1,67 +1,47 @@
-import { useRef, useState } from "react";
-import { fetchChannelVideos, type ChannelVideo } from "../channelVideos";
+import { useReducer, useRef } from "react";
+import { fetchChannelVideos } from "../channelVideos";
 import { toErrorMessage } from "../errorMessage";
 import { fetchVideoDetail } from "../videoDetail";
 import { fetchVideoTags } from "../videoTags";
-import type { VideoDetailEntry } from "../VideoList";
 import type { SubscribedChannel } from "../youtubeApi";
-
-export type VideosStatus = "idle" | "loading" | "loaded" | "error";
+import { channelVideosReducer, initialChannelVideosState } from "./channelVideosReducer";
 
 /**
  * チャンネル選択・動画一覧取得・タグ絞り込み・動画詳細展開の状態と操作。
- * App.tsxから抽出したもの（issue #204）。ログイン状態はApp側に残し、
+ * App.tsxから抽出したもの（issue #204）。ログイン状態はuseLogin側に残し、
  * ここはアクセストークンと文字起こしAPIのURLを受け取るだけにする。
+ * 状態の遷移はchannelVideosReducerに集め、ここは通信と古い応答の破棄だけを受け持つ。
  */
 export function useChannelVideos(accessToken: string | null, transcriptApiBaseUrl: string | undefined) {
-  const [selectedChannel, setSelectedChannel] = useState<SubscribedChannel | null>(null);
-  const [videos, setVideos] = useState<ChannelVideo[]>([]);
-  const [videosStatus, setVideosStatus] = useState<VideosStatus>("idle");
-  const [videosErrorMessage, setVideosErrorMessage] = useState<string | null>(null);
-  const [expandedVideoId, setExpandedVideoId] = useState<string | null>(null);
-  const [videoDetails, setVideoDetails] = useState<Record<string, VideoDetailEntry>>({});
-  const [videoTags, setVideoTags] = useState<Record<string, string[]>>({});
-  const [selectedTags, setSelectedTags] = useState<Set<string>>(new Set());
+  const [state, dispatch] = useReducer(channelVideosReducer, initialChannelVideosState);
   // チャンネル選択のたびに進めるリクエスト世代。古いリクエストの応答が後から
   // 解決しても、現在の画面を上書きしないためのstale-response guard（issue #200）。
   const channelRequestRef = useRef(0);
 
   function reset() {
     channelRequestRef.current += 1;
-    setSelectedChannel(null);
-    setVideos([]);
-    setVideosStatus("idle");
-    setVideosErrorMessage(null);
-    setExpandedVideoId(null);
-    setVideoDetails({});
-    setVideoTags({});
-    setSelectedTags(new Set());
+    dispatch({ type: "reset" });
   }
 
   async function selectChannel(channel: SubscribedChannel) {
     const requestId = ++channelRequestRef.current;
     const isCurrent = () => channelRequestRef.current === requestId;
-    setSelectedChannel(channel);
-    setVideosStatus("loading");
-    setVideosErrorMessage(null);
-    setVideoTags({});
-    setSelectedTags(new Set());
+    dispatch({ type: "channelSelected", channel });
     try {
-      const result = await fetchChannelVideos(channel.channelId, accessToken as string);
+      const videos = await fetchChannelVideos(channel.channelId, accessToken as string);
       if (!isCurrent()) return;
-      setVideos(result);
-      setVideosStatus("loaded");
+      dispatch({ type: "videosLoaded", videos });
 
       // タグの取得はベストエフォート。失敗しても動画一覧自体は表示する（絞り込みチップが
       // 出ないだけで、一覧の閲覧自体は継続できるようにするため）。
       if (transcriptApiBaseUrl) {
         fetchVideoTags(
-          result.map((v) => v.videoId),
+          videos.map((v) => v.videoId),
           transcriptApiBaseUrl,
         )
           .then((tagsMap) => {
             if (isCurrent()) {
-              setVideoTags(Object.fromEntries(tagsMap));
+              dispatch({ type: "tagsLoaded", videoTags: Object.fromEntries(tagsMap) });
             }
           })
           .catch((error) => {
@@ -70,8 +50,7 @@ export function useChannelVideos(accessToken: string | null, transcriptApiBaseUr
       }
     } catch (error) {
       if (!isCurrent()) return;
-      setVideosStatus("error");
-      setVideosErrorMessage(toErrorMessage(error));
+      dispatch({ type: "videosFailed", errorMessage: toErrorMessage(error) });
     }
   }
 
@@ -80,48 +59,34 @@ export function useChannelVideos(accessToken: string | null, transcriptApiBaseUr
   }
 
   function toggleTag(tag: string) {
-    setSelectedTags((prev) => {
-      const next = new Set(prev);
-      if (next.has(tag)) {
-        next.delete(tag);
-      } else {
-        next.add(tag);
-      }
-      return next;
-    });
+    dispatch({ type: "tagToggled", tag });
   }
 
   async function toggleVideo(videoId: string) {
-    if (expandedVideoId === videoId) {
-      setExpandedVideoId(null);
+    if (state.expandedVideoId === videoId) {
+      dispatch({ type: "videoCollapsed" });
       return;
     }
-    setExpandedVideoId(videoId);
+    dispatch({ type: "videoExpanded", videoId });
 
-    if (!transcriptApiBaseUrl || videoDetails[videoId]) {
+    if (!transcriptApiBaseUrl || state.videoDetails[videoId]) {
       return;
     }
-    setVideoDetails((prev) => ({ ...prev, [videoId]: { state: "loading" } }));
+    dispatch({ type: "videoDetailChanged", videoId, entry: { state: "loading" } });
     try {
       const detail = await fetchVideoDetail(videoId, transcriptApiBaseUrl);
-      setVideoDetails((prev) => ({ ...prev, [videoId]: { state: "loaded", detail } }));
+      dispatch({ type: "videoDetailChanged", videoId, entry: { state: "loaded", detail } });
     } catch (error) {
-      setVideoDetails((prev) => ({
-        ...prev,
-        [videoId]: { state: "error", errorMessage: toErrorMessage(error) },
-      }));
+      dispatch({
+        type: "videoDetailChanged",
+        videoId,
+        entry: { state: "error", errorMessage: toErrorMessage(error) },
+      });
     }
   }
 
   return {
-    selectedChannel,
-    videos,
-    videosStatus,
-    videosErrorMessage,
-    expandedVideoId,
-    videoDetails,
-    videoTags,
-    selectedTags,
+    ...state,
     selectChannel,
     backToChannels,
     toggleTag,
