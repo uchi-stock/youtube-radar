@@ -1,0 +1,160 @@
+diff --git a/.github/workflows/cd.yml b/.github/workflows/cd.yml
+index 85cf3c1..e4be03e 100644
+--- a/.github/workflows/cd.yml
++++ b/.github/workflows/cd.yml
+@@ -21,2 +21,7 @@ jobs:
+     runs-on: ubuntu-latest
++    # AWS_DEPLOY_ROLE_ARN（Secret）があればOIDCで認証し、無ければ従来のアクセスキーで認証する。
++    # ロールの作成前でもデプロイを止めないための移行期間の分岐（docs/aws-oidc-setup.md、issue #212）
++    permissions:
++      contents: read
++      id-token: write
+     steps:
+@@ -29,2 +34,4 @@ jobs:
+         with:
++          # src/opsAlertNotifier.jsがdev-standardsへのsymlinkのため、無いとリンク切れの検知で失敗する
++          submodules: true
+           ref: ${{ needs.cd.outputs.release_commit_sha || github.sha }}
+@@ -34,4 +41,6 @@ jobs:
+           node-version: "22"
+-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
++          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
++          aws-region: ap-northeast-1
++          aws-access-key-id: ${{ secrets.AWS_DEPLOY_ROLE_ARN == '' && secrets.AWS_ACCESS_KEY_ID || '' }}
++          aws-secret-access-key: ${{ secrets.AWS_DEPLOY_ROLE_ARN == '' && secrets.AWS_SECRET_ACCESS_KEY || '' }}
+         env:
+@@ -51,2 +60,5 @@ jobs:
+     runs-on: ubuntu-latest
++    permissions:
++      contents: read
++      id-token: write
+     steps:
+@@ -65,4 +77,7 @@ jobs:
+           node-version: "22"
+-          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
++          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
++          aws-region: ap-northeast-1
++          aws-access-key-id: ${{ secrets.AWS_DEPLOY_ROLE_ARN == '' && secrets.AWS_ACCESS_KEY_ID || '' }}
++          aws-secret-access-key: ${{ secrets.AWS_DEPLOY_ROLE_ARN == '' && secrets.AWS_SECRET_ACCESS_KEY || '' }}
++      # OIDCのときは、直前のdeploy-serverlessがjobの環境変数へ書いた一時クレデンシャルを引き継ぐ
+       - name: Get transcript API base URL
+@@ -70,4 +85,4 @@ jobs:
+         env:
+-          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+-          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
++          AWS_ACCESS_KEY_ID: ${{ env.AWS_ACCESS_KEY_ID || secrets.AWS_ACCESS_KEY_ID }}
++          AWS_SECRET_ACCESS_KEY: ${{ env.AWS_SECRET_ACCESS_KEY || secrets.AWS_SECRET_ACCESS_KEY }}
+           AWS_DEFAULT_REGION: ap-northeast-1
+@@ -90,4 +105,4 @@ jobs:
+         env:
+-          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+-          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
++          AWS_ACCESS_KEY_ID: ${{ env.AWS_ACCESS_KEY_ID || secrets.AWS_ACCESS_KEY_ID }}
++          AWS_SECRET_ACCESS_KEY: ${{ env.AWS_SECRET_ACCESS_KEY || secrets.AWS_SECRET_ACCESS_KEY }}
+           AWS_DEFAULT_REGION: ap-northeast-1
+diff --git a/.github/workflows/invoke-pipeline.yml b/.github/workflows/invoke-pipeline.yml
+index f137b86..48b5dae 100644
+--- a/.github/workflows/invoke-pipeline.yml
++++ b/.github/workflows/invoke-pipeline.yml
+@@ -8,5 +8,9 @@ jobs:
+     runs-on: ubuntu-latest
++    permissions:
++      id-token: write
+     env:
+-      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+-      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
++      # AWS_DEPLOY_ROLE_ARN（Secret）があればOIDC、無ければ従来のアクセスキーで認証する（cd.ymlと同じ、issue #212）
++      AWS_DEPLOY_ROLE_ARN: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
++      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_DEPLOY_ROLE_ARN == '' && secrets.AWS_ACCESS_KEY_ID || '' }}
++      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_DEPLOY_ROLE_ARN == '' && secrets.AWS_SECRET_ACCESS_KEY || '' }}
+       AWS_DEFAULT_REGION: ap-northeast-1
+@@ -14,2 +18,9 @@ jobs:
+     steps:
++      - name: OIDCでAWSの一時クレデンシャルを取得する
++        if: env.AWS_DEPLOY_ROLE_ARN != ''
++        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6
++        with:
++          role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}
++          aws-region: ap-northeast-1
++
+       - name: Invoke discover, capture full CloudWatch Logs
+diff --git a/.github/workflows/setup-aws-oidc.yml b/.github/workflows/setup-aws-oidc.yml
+new file mode 100644
+index 0000000..a1d2e64
+--- /dev/null
++++ b/.github/workflows/setup-aws-oidc.yml
+@@ -0,0 +1,72 @@
++name: Setup AWS OIDC (manual)
++
++# issue #212。GitHub ActionsがOIDCでデプロイするためのIAMロールを、既存のアクセスキーで1回だけ作る。
++# 何度実行しても同じ結果になる。手順は docs/aws-oidc-setup.md を参照する。
++
++on:
++  workflow_dispatch:
++
++jobs:
++  setup:
++    runs-on: ubuntu-latest
++    permissions:
++      contents: read
++      id-token: write
++    env:
++      AWS_DEFAULT_REGION: ap-northeast-1
++    steps:
++      # ロールはmainからの実行だけを信頼するため、他のブランチでは最後の確認が必ず失敗する
++      - name: mainから実行されていることを確かめる
++        run: |
++          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
++            echo "::error::「Run workflow」のブランチで main を選んで、実行し直してください。"
++            exit 1
++          fi
++      - uses: actions/checkout@v7
++      - name: OIDCプロバイダーを用意し、ロールを作る
++        id: role
++        env:
++          AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
++          AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
++        run: |
++          account_id=$(aws sts get-caller-identity --query Account --output text)
++          echo "::add-mask::${account_id}"
++
++          # プロバイダーはAWSアカウントに1つしか作れないため、既にあれば再利用する
++          provider_arn="arn:aws:iam::${account_id}:oidc-provider/token.actions.githubusercontent.com"
++          if aws iam get-open-id-connect-provider --open-id-connect-provider-arn "$provider_arn" > /dev/null 2>&1; then
++            echo "既存のOIDCプロバイダーを使います"
++            aws iam add-client-id-to-open-id-connect-provider \
++              --open-id-connect-provider-arn "$provider_arn" \
++              --client-id sts.amazonaws.com
++          else
++            echo "OIDCプロバイダーを作ります"
++            aws iam create-open-id-connect-provider \
++              --url https://token.actions.githubusercontent.com \
++              --client-id-list sts.amazonaws.com > /dev/null
++          fi
++
++          aws cloudformation deploy \
++            --stack-name youtube-radar-github-oidc \
++            --template-file infra/github-oidc-role.yml \
++            --capabilities CAPABILITY_NAMED_IAM \
++            --no-fail-on-empty-changeset
++
++          echo "arn=arn:aws:iam::${account_id}:role/youtube-radar-github-deploy" >> "$GITHUB_OUTPUT"
++      - name: OIDCでロールを引き受けられることを確かめる
++        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6
++        with:
++          role-to-assume: ${{ steps.role.outputs.arn }}
++          aws-region: ap-northeast-1
++      - name: ロールの権限でスタックを読めることを確かめ、次の手順を表示する
++        run: |
++          aws cloudformation describe-stacks \
++            --stack-name youtube-radar-pipeline-dev \
++            --query "Stacks[0].StackStatus" \
++            --output text
++          {
++            echo '## OIDCのロールを用意しました'
++            echo '1. [ロールの画面](https://console.aws.amazon.com/iam/home#/roles/details/youtube-radar-github-deploy)を開き、ARNをコピーする'
++            echo "2. [Secretsの登録画面](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/settings/secrets/actions/new)で、\`AWS_DEPLOY_ROLE_ARN\`として登録する"
++            echo '3. 次のCDから、OIDCでデプロイされる'
++          } >> "$GITHUB_STEP_SUMMARY"
