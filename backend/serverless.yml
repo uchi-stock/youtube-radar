@@ -33,8 +33,12 @@ provider:
           Action:
             - dynamodb:GetItem
             - dynamodb:PutItem
-            - dynamodb:Scan
           Resource: !GetAtt ProcessedVideosTable.Arn
+        # 状態別の一覧はGSIへのQueryで読む（issue #206）。GSIのARNはテーブルとは別に許可が要る。
+        - Effect: Allow
+          Action:
+            - dynamodb:Query
+          Resource: !Join ["/", [!GetAtt ProcessedVideosTable.Arn, index, status-updatedAt-index]]
         - Effect: Allow
           Action:
             - dynamodb:PutItem
@@ -116,9 +120,25 @@ resources:
         AttributeDefinitions:
           - AttributeName: videoId
             AttributeType: S
+          - AttributeName: status
+            AttributeType: S
+          - AttributeName: updatedAt
+            AttributeType: S
         KeySchema:
           - AttributeName: videoId
             KeyType: HASH
+        # CloudFormationは1回の更新で、1テーブルにつきGSIを1つしか追加・削除できない。
+        # GSIをさらに足すときは、デプロイを分ける。
+        GlobalSecondaryIndexes:
+          - IndexName: status-updatedAt-index
+            KeySchema:
+              - AttributeName: status
+                KeyType: HASH
+              - AttributeName: updatedAt
+                KeyType: RANGE
+            # GET /pendingは項目全体を返すため、全属性を射影する。
+            Projection:
+              ProjectionType: ALL
     ChannelsTable:
       Type: AWS::DynamoDB::Table
       Properties:
