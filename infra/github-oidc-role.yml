@@ -1,0 +1,40 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: GitHub Actions (OIDC) deploy role for youtube-radar
+
+# GitHub Actionsが長期アクセスキー無しでデプロイするためのIAMロール（issue #212）。
+# 手順は docs/aws-oidc-setup.md を参照する。
+#
+# OIDCプロバイダーはAWSアカウントに1つしか作れず、他のプロダクトと共有する。このスタックで
+# 作ると、スタックの削除で他のプロダクトの認証まで止まるため、ここには含めない。
+
+Resources:
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: youtube-radar-github-deploy
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub "arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                # このリポジトリのsubは、オーナーとリポジトリのIDが付く形式（immutable subject）である。
+                # 値は GET /repos/{owner}/{repo}/actions/oidc/customization/sub の sub_claim_prefix で確認できる。
+                # mainに限定し、PRのブランチからは引き受けられないようにする。
+                token.actions.githubusercontent.com:sub: "repo:uchi-stock@254372713/youtube-radar@1356461433:ref:refs/heads/main"
+      # デプロイ用IAMユーザーと同じ権限（README「AWS IAMユーザーの作成」）に、HTTP APIのデプロイに要る
+      # API Gatewayを加えたもの。
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AWSLambda_FullAccess
+        - arn:aws:iam::aws:policy/AmazonDynamoDBFullAccess
+        - arn:aws:iam::aws:policy/CloudWatchLogsFullAccess
+        - arn:aws:iam::aws:policy/AmazonEventBridgeFullAccess
+        - arn:aws:iam::aws:policy/IAMFullAccess
+        - arn:aws:iam::aws:policy/AWSCloudFormationFullAccess
+        - arn:aws:iam::aws:policy/AmazonAPIGatewayAdministrator
+        - arn:aws:iam::aws:policy/AmazonS3FullAccess
+        - arn:aws:iam::aws:policy/CloudFrontFullAccess

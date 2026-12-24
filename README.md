@@ -32,6 +32,7 @@
 リポジトリのSettings → Secrets and variables → Actionsから以下を登録する（スマートフォンのブラウザから設定可能）。
 
 - `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY`: 上記IAMユーザーのアクセスキー（必須。デプロイに使用）
+- `AWS_DEPLOY_ROLE_ARN`（任意）: OIDCでデプロイするときのIAMロールのARN。アクセスキーからの移行手順は[`docs/aws-oidc-setup.md`](docs/aws-oidc-setup.md)を参照する
 - `YOUTUBE_API_KEY`: YouTube Data API v3のAPIキー（必須。新着動画確認に使用）
 - `GEMINI_API_KEY`: Gemini APIキー（必須）
 - `GOOGLE_OAUTH_CLIENT_ID`: frontendのGoogleログイン、および`POST /channels`のアクセストークン検証で使うOAuthクライアントID（必須。取得手順は下記）
