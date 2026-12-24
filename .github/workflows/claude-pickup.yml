@@ -1,0 +1,27 @@
+name: Claude Pickup
+
+# issue #352。ラベルready-for-autoが付いたイシューへ、自動で着手し、PRまで作る（dev-standards#2005）。
+# 中身はreusable-claude-pickup.yml（dev-standards共通）。着手してよい条件と上限は共通版が見る。
+# 認証情報（CLAUDE_CODE_OAUTH_TOKEN）が未登録のときは、着手せず理由を実行の記録に残す。
+
+on:
+  issues: # zizmor: ignore[dangerous-triggers] 着手してよい人は、共通版が、書き込み権限で絞る
+    types: [labeled]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  id-token: write
+  actions: write
+
+jobs:
+  pickup:
+    uses: bamiyanapp/dev-standards/.github/workflows/reusable-claude-pickup.yml@v2.251.0
+    with:
+      node_version: "22"
+      setup_command: git submodule update --init --depth 1 && npm ci && npm ci --prefix backend && npm ci --prefix pi && npm ci --prefix frontend
+      check_tools: Bash(npm test --prefix backend:*),Bash(npm test --prefix pi:*),Bash(npm test --prefix frontend:*),Bash(npm run lint --prefix backend:*),Bash(npm run lint --prefix pi:*),Bash(npm run lint --prefix frontend:*),Bash(node dev-standards/scripts/check-dev-standards-refs.js:*),Bash(node dev-standards/scripts/bootstrap.js --check:*)
+    secrets:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
