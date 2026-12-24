@@ -1,5 +1,5 @@
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
-import { DynamoDBDocumentClient, ScanCommand, PutCommand, GetCommand } from "@aws-sdk/lib-dynamodb";
+import { DynamoDBDocumentClient, QueryCommand, PutCommand, GetCommand } from "@aws-sdk/lib-dynamodb";
 
 // 動画単位のTranscript処理状態。
 export const VIDEO_STATUS = {
@@ -10,14 +10,11 @@ export const VIDEO_STATUS = {
   FAILED: "FAILED",
 };
 
-// 再試行しても結果が変わらない状態（＝もう処理済みとして扱ってよい状態）。
-// statusが無い既存レコード（本Issue以前にmarkProcessedのみで書き込まれたもの）も
-// 処理済みとして扱う後方互換のため、loadProcessedIdsではstatus未設定も含める。
-const SKIP_STATUSES = new Set([VIDEO_STATUS.COMPLETED, VIDEO_STATUS.TRANSCRIPT_NOT_FOUND]);
+// 状態別の一覧を、全件Scanせずに読むためのGSI（issue #206）。定義はserverless.yml。
+// パーティションキーはstatus、ソートキーはupdatedAt（古い順に返る）。
+// statusが無い旧レコードはGSIに載らないが、状態別の一覧の対象外なので影響しない。
+export const STATUS_INDEX_NAME = "status-updatedAt-index";
 
-// テーブルはvideoId単一キーのみ（GSI無し）。動画数が少量である前提のため、
-// 状態によるフィルタはScan+FilterExpressionで十分と判断した。将来的に件数が
-// 増え性能が問題になる場合はstatusのGSI追加を検討する。
 export function createStore(tableName, { client = DynamoDBDocumentClient.from(new DynamoDBClient({})) } = {}) {
   async function setStatus(videoId, status, extra = {}) {
     await client.send(
@@ -29,28 +26,6 @@ export function createStore(tableName, { client = DynamoDBDocumentClient.from(ne
   }
 
   return {
-    async loadProcessedIds() {
-      const ids = new Set();
-      let ExclusiveStartKey;
-      do {
-        const { Items, LastEvaluatedKey } = await client.send(
-          new ScanCommand({
-            TableName: tableName,
-            ProjectionExpression: "videoId, #s",
-            ExpressionAttributeNames: { "#s": "status" },
-            ExclusiveStartKey,
-          }),
-        );
-        for (const item of Items ?? []) {
-          if (!item.status || SKIP_STATUSES.has(item.status)) {
-            ids.add(item.videoId);
-          }
-        }
-        ExclusiveStartKey = LastEvaluatedKey;
-      } while (ExclusiveStartKey);
-      return ids;
-    },
-
     // 後方互換のため維持。内部的にはCOMPLETED状態の書き込みに委譲する。
     async markProcessed(videoId) {
       await setStatus(videoId, VIDEO_STATUS.COMPLETED);
@@ -70,9 +45,10 @@ export function createStore(tableName, { client = DynamoDBDocumentClient.from(ne
       let ExclusiveStartKey;
       do {
         const { Items, LastEvaluatedKey } = await client.send(
-          new ScanCommand({
+          new QueryCommand({
             TableName: tableName,
-            FilterExpression: "#s = :status",
+            IndexName: STATUS_INDEX_NAME,
+            KeyConditionExpression: "#s = :status",
             ExpressionAttributeNames: { "#s": "status" },
             ExpressionAttributeValues: { ":status": status },
             ExclusiveStartKey,
