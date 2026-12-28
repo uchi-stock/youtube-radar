@@ -1,40 +1,9 @@
+import { readFileSync } from "node:fs";
+import { QueryCommand } from "@aws-sdk/lib-dynamodb";
 import { describe, expect, it, vi } from "vitest";
-import { createStore, VIDEO_STATUS } from "../src/lib/dynamoStore.js";
+import { createStore, STATUS_INDEX_NAME, VIDEO_STATUS } from "../src/lib/dynamoStore.js";
 
 describe("dynamoStore", () => {
-  it("ページネーションしながら処理済み動画IDを読み込む（status未設定の既存レコードも処理済み扱い）", async () => {
-    const client = {
-      send: vi
-        .fn()
-        .mockResolvedValueOnce({ Items: [{ videoId: "v1" }], LastEvaluatedKey: { videoId: "v1" } })
-        .mockResolvedValueOnce({ Items: [{ videoId: "v2", status: VIDEO_STATUS.COMPLETED }] }),
-    };
-    const store = createStore("table", { client });
-
-    const ids = await store.loadProcessedIds();
-
-    expect([...ids].sort()).toEqual(["v1", "v2"]);
-    expect(client.send).toHaveBeenCalledTimes(2);
-  });
-
-  it("PROCESSING・PENDING・FAILEDの動画は処理済みとして扱わない（次回も候補になる）", async () => {
-    const client = {
-      send: vi.fn().mockResolvedValue({
-        Items: [
-          { videoId: "v1", status: VIDEO_STATUS.PROCESSING },
-          { videoId: "v2", status: VIDEO_STATUS.PENDING },
-          { videoId: "v3", status: VIDEO_STATUS.FAILED },
-          { videoId: "v4", status: VIDEO_STATUS.TRANSCRIPT_NOT_FOUND },
-        ],
-      }),
-    };
-    const store = createStore("table", { client });
-
-    const ids = await store.loadProcessedIds();
-
-    expect([...ids]).toEqual(["v4"]);
-  });
-
   it("markProcessedで動画IDをCOMPLETED状態としてテーブルへ書き込む", async () => {
     const client = { send: vi.fn().mockResolvedValue({}) };
     const store = createStore("table", { client });
@@ -89,5 +58,32 @@ describe("dynamoStore", () => {
 
     expect(items.map((i) => i.videoId)).toEqual(["v1", "v2"]);
     expect(client.send).toHaveBeenCalledTimes(2);
+    expect(client.send.mock.calls[1][0].input.ExclusiveStartKey).toEqual({ videoId: "v1" });
+  });
+
+  it("loadByStatusは全件Scanではなく、statusのGSIへのQueryで読み込む（issue #206）", async () => {
+    const client = { send: vi.fn().mockResolvedValue({ Items: [] }) };
+    const store = createStore("table", { client });
+
+    await store.loadByStatus(VIDEO_STATUS.FAILED);
+
+    const command = client.send.mock.calls[0][0];
+    expect(command).toBeInstanceOf(QueryCommand);
+    expect(command.input).toMatchObject({
+      TableName: "table",
+      IndexName: STATUS_INDEX_NAME,
+      KeyConditionExpression: "#s = :status",
+      ExpressionAttributeNames: { "#s": "status" },
+      ExpressionAttributeValues: { ":status": VIDEO_STATUS.FAILED },
+    });
+  });
+
+  // クライアントをモックするテストでは、インデックス名の食い違いを検知できないため、
+  // テーブル定義・IAMの両方に同じ名前があることを確認する。
+  it("GSIの名前が、serverless.ymlのテーブル定義とIAMの両方と一致する", () => {
+    const yml = readFileSync(new URL("../serverless.yml", import.meta.url), "utf8");
+
+    expect(yml).toContain(`- IndexName: ${STATUS_INDEX_NAME}\n`);
+    expect(yml).toContain(`!Join ["/", [!GetAtt ProcessedVideosTable.Arn, index, ${STATUS_INDEX_NAME}]]`);
   });
 });
