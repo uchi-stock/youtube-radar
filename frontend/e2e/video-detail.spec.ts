@@ -8,7 +8,8 @@ import { captureScreenshot } from "./screenshot.js"; // symlink
 // videos.list（統計・概要欄等）もモック対象に含める。
 const CHANNEL_ID = "UC_test_channel";
 const VIDEO_ID = "test_video_1";
-const VIDEO_DESCRIPTION = "概要欄のテキストです。 https://example.com/detail も参照。";
+const VIDEO_DESCRIPTION =
+  "概要欄のテキストです。詳細は（https://example.com/detail）を参照。https://example.com/note2も確認。";
 const VIDEO_TAG = "ニュース解説";
 
 test("チャンネル選択後、動画一覧・動画詳細が表示される", async ({ page }, testInfo) => {
@@ -94,7 +95,9 @@ test("チャンネル選択後、動画一覧・動画詳細が表示される",
   await expect(page.getByText("555")).toBeVisible();
   await expect(page.getByText("77")).toBeVisible();
   await expect(page.getByText("あり")).toBeVisible();
+  // 括弧内のURLは閉じ括弧を含めずリンク化され、句点の直後に続くURLも句点を含めずリンク化される
   await expect(page.getByRole("link", { name: "https://example.com/detail" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "https://example.com/note2" })).toBeVisible();
   // 動画処理状態はPENDING（モック）で返しているため、処理待ちの案内文で確認する
   // （要約が実際に生成された状態の表示はbackendの実データに依存するため対象外とする）。
   await expect(page.getByText("文字起こし処理待ちです")).toBeVisible();
