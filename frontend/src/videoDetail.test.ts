@@ -36,6 +36,14 @@ describe("fetchVideoDetail", () => {
     expect(result).toBeNull();
   });
 
+  it("動画IDの特殊文字を符号化し、ベースURLの末尾スラッシュを全て落とす", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({ videoId: "a/b?c", status: "PENDING", summary: null }));
+
+    await fetchVideoDetail("a/b?c#d", "https://api.example.com///", fetchImpl);
+
+    expect(fetchImpl).toHaveBeenCalledWith("https://api.example.com/videos/a%2Fb%3Fc%23d");
+  });
+
   it("その他のHTTPエラーの場合は例外を投げる", async () => {
     const fetchImpl = vi.fn().mockResolvedValue(jsonResponse({}, 500));
 

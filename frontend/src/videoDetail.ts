@@ -22,12 +22,19 @@ export interface VideoDetail {
   summary: VideoSummary | null;
 }
 
+// 末尾のスラッシュを除く。sonarjs（super-linear-regex）に違反しないよう、正規表現を使わない（dev-standards#1470と同じ理由）
+function trimTrailingSlashes(url: string): string {
+  let end = url.length;
+  while (end > 0 && url[end - 1] === "/") end--;
+  return url.slice(0, end);
+}
+
 export async function fetchVideoDetail(
   videoId: string,
   apiBaseUrl: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<VideoDetail | null> {
-  const res = await fetchImpl(`${apiBaseUrl.replace(/\/$/, "")}/videos/${videoId}`);
+  const res = await fetchImpl(`${trimTrailingSlashes(apiBaseUrl)}/videos/${encodeURIComponent(videoId)}`);
   if (res.status === 404) {
     return null;
   }
