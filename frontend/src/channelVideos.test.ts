@@ -115,4 +115,20 @@ describe("getVideoDetailsMap", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
     expect(details.size).toBe(60);
   });
+
+  it("24時間を超える動画の長さ（日・週を含むISO 8601）も表示できる", async () => {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(
+      jsonResponse({
+        items: [
+          { id: "long", contentDetails: { duration: "P1DT2H3M4S" } },
+          { id: "week", contentDetails: { duration: "P1W" } },
+          { id: "broken", contentDetails: { duration: "PT" } },
+        ],
+      }),
+    );
+    const details = await getVideoDetailsMap(["long", "week", "broken"], "token-123", fetchImpl);
+    expect(details.get("long")?.duration).toBe("26:03:04");
+    expect(details.get("week")?.duration).toBe("168:00:00");
+    expect(details.get("broken")?.duration).toBe("0:00");
+  });
 });
