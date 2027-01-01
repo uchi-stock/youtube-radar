@@ -95,6 +95,7 @@ describe("VideoList", () => {
     expect(screen.getByText("678")).toBeInTheDocument();
     expect(screen.getByText("要約の1行目")).toBeInTheDocument();
     expect(screen.getByText("要約の2行目")).toBeInTheDocument();
+    expect(screen.getByText("タイトル・概要欄をもとにした要約")).toBeInTheDocument();
   });
 
   it("処理状態に応じて案内を出し分ける", () => {
@@ -105,8 +106,8 @@ describe("VideoList", () => {
     expect(screen.getByText("要約に失敗しました")).toBeInTheDocument();
   });
 
-  it("文字起こしAPIが未設定ならその旨を出す", () => {
+  it("要約APIが未設定ならその旨を出す", () => {
     renderList({ expandedVideoId: "v1", transcriptApiBaseUrl: undefined });
-    expect(screen.getByText("文字起こしAPIが設定されていません")).toBeInTheDocument();
+    expect(screen.getByText("要約APIが設定されていません")).toBeInTheDocument();
   });
 });

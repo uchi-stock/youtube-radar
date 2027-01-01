@@ -1,6 +1,6 @@
 # youtube-radar
 
-お気に入りのYouTubeチャンネルをAIが定期巡回し、新着動画の文字起こしをLLMで要約・重要度判定してLINEへ通知するアプリ。詳細な仕様は[`docs/product-spec.md`](docs/product-spec.md)、APIのクォータとコストの試算は[`docs/quota-and-cost.md`](docs/quota-and-cost.md)を参照する。
+お気に入りのYouTubeチャンネルをAIが定期巡回し、新着動画の概要欄をLLMで要約・重要度判定してLINEへ通知するアプリ。詳細な仕様は[`docs/product-spec.md`](docs/product-spec.md)、APIのクォータとコストの試算は[`docs/quota-and-cost.md`](docs/quota-and-cost.md)を参照する。
 
 現在はPhase 1（YouTubeのチャンネル登録一覧を対象にしたE2Eパイプライン、[Issue #1](https://github.com/uchi-stock/youtube-radar/issues/1)）を実装中。
 
@@ -12,7 +12,7 @@
 
 ### 2. エレベーターピッチ
 
-登録チャンネルの新着を定期巡回し、文字起こしをLLMで要約して重要度を判定します。要点はLINEへ通知するので、見るべき動画だけを選べます。
+登録チャンネルの新着を定期巡回し、概要欄をLLMで要約して重要度を判定します。要点はLINEへ通知するので、見るべき動画だけを選べます。
 
 ### 3. パッケージデザイン
 
@@ -24,15 +24,15 @@
 
 ### 5. ご近所さんを探せ
 
-YouTube Data API、字幕取得を担う自宅Raspberry Pi、要約に使うLLM、通知先のLINEが関係します。実行基盤はAWSで、登録チャンネルはGoogleアカウントから同期します。
+YouTube Data API、要約に使うLLM、通知先のLINEが関係します。実行基盤はAWSで、登録チャンネルはGoogleアカウントから同期します。
 
 ### 6. 解決案を描く
 
-新着を検知して登録し、Raspberry Piが字幕を取得して送ります。受け取った字幕を要約・重要度判定し、LINEへ通知して状態を記録します。
+新着を検知して登録し、タイトルと概要欄を要約・重要度判定します。結果はLINEへ通知して状態を記録します。字幕は取得しません。
 
 ### 7. 夜も眠れなくなる問題
 
-通知が多すぎて読まれなくなること、字幕取得がブロックされることが心配です。APIのクォータや費用、要約の誤りで大事な動画を見落とすことも避けたい問題です。
+通知が多すぎて読まれなくなること、概要欄が少なく要約の材料が足りないことが心配です。APIのクォータや費用、要約の誤りで大事な動画を見落とすことも避けたい問題です。
 
 ### 8. 期間を見極める
 
@@ -44,18 +44,19 @@ YouTube Data API、字幕取得を担う自宅Raspberry Pi、要約に使うLLM�
 
 ### 10. 何がどれだけ必要か
 
-YouTubeやLLMのAPIキー、AWSの実行基盤、字幕取得用のRaspberry Piが必要です。LINE通知は任意設定で、改善は日常で使いながら少しずつ進めます。
+YouTubeやLLMのAPIキーと、AWSの実行基盤が必要です。LINE通知は任意設定で、改善は日常で使いながら少しずつ進めます。
 
 ## 構成
 
 - `backend/`: パイプライン本体（Node.js）
-- `pi/`: 自宅Raspberry Pi上で実行する字幕取得スクリプト（依存パッケージ無し）。セットアップ手順は[`pi/README.md`](pi/README.md)を参照
+- `pi/`: 廃止した字幕取得スクリプト。使わない（[`pi/README.md`](pi/README.md)参照）
 - `frontend/`: Googleアカウントでログインする。そのアカウントの登録チャンネル一覧を表示するWebアプリ（React 19 + Vite + TypeScript + Bootstrap 5.3）。バックエンドを介さず、ブラウザから直接Google Identity Services・YouTube Data APIを呼び出す表示専用アプリ。ログアウトすると一覧は消える（定期巡回への組み込みは対象外）
   - ローカルでの動作確認: `cd frontend && npm ci && npm run dev`。Google Cloud Consoleで発行済みのOAuthクライアント（`GOOGLE_OAUTH_CLIENT_ID`）を用意する。「承認済みのJavaScript生成元」に`http://localhost:5173`を追加する。`frontend/.env.local`に`VITE_GOOGLE_CLIENT_ID=<クライアントID>`を設定する（Client IDは秘密情報ではない）
   - ホスティング: S3 + CloudFront（`frontend/serverless.yml`、OSLS）。`.github/workflows/cd.yml`の`deploy-frontend` jobがビルド・S3同期・CloudFrontキャッシュ無効化まで行う。デプロイ後のURL確認手順は「4. 実行結果の確認」参照
-- 実行基盤: AWS Lambda（EventBridge Schedule）。GitHub Actions（`.github/workflows/cd.yml`）からOSLS（`osls`パッケージ、`backend/serverless.yml`）でデプロイする。GitHub Actions・AWS LambdaいずれのデータセンターIPも対象になる。YouTubeの非公式な字幕取得エンドポイントがHTTP 429で恒常的にブロックされることが判明した（Issue #16・#19・#24）。そのため、字幕取得自体は自宅Raspberry Pi（家庭用IP）に委ねる構成にした（Issue #35）。
+- 実行基盤: AWS Lambda（EventBridge Schedule）。GitHub Actions（`.github/workflows/cd.yml`）からOSLS（`osls`パッケージ、`backend/serverless.yml`）でデプロイする。字幕はブロックされて取得できないため使わず、タイトルと概要欄だけを要約する（Issue #164）。
   - `discover`関数（`src/lambda.js`、6時間ごと）: YouTube Data APIで新着動画を検知し、DynamoDBに`PENDING`として登録するのみ
-  - `transcriptApi`関数（`src/transcriptApiLambda.js`、API Gateway HTTP API）を持つ。自宅Raspberry Piからの`GET /pending`（未処理の動画一覧取得）・`POST /transcripts`（字幕取得結果の送信）を受け付ける。字幕を受け取ったら、要約〜LINE通知〜DynamoDBの状態更新まで行う。HTTP 429等で取得できなかった場合は`RETRY_WAIT`として次回のRaspberry Piからのポーリングに持ち越す
+  - `summarize`関数（`src/summaryLambda.js`、10分ごと）: 未処理の動画を1回5件まで要約してLINEへ通知し、DynamoDBの状態を更新する
+  - `transcriptApi`関数（`src/transcriptApiLambda.js`、API Gateway HTTP API）: frontend向けのAPI。処理状態・要約・タグの参照と、例外報告を受け付ける
 - 監視対象チャンネル: 設定ファイルでの手動登録は行わない。frontendにGoogleアカウントでログインすると、そのアカウントのYouTubeチャンネル登録（サブスクライブ）一覧を取得する。取得した一覧は`POST /channels`（`backend/src/channelsApiLambda.js`）経由でDynamoDBへ永続化する。`discover`関数はこのDynamoDBのチャンネル一覧（`backend/src/lib/channelsStore.js`）から新着検知する。そのため、デプロイ後は一度frontendにログインしてチャンネル一覧を同期させる必要がある（「5. フロントエンド」参照）
 - 処理済み動画IDの記録: DynamoDB（`backend/src/lib/dynamoStore.js`。テーブルは`serverless.yml`でコード管理）
 - LINE Messaging API（`LINE_CHANNEL_ACCESS_TOKEN`・`LINE_USER_ID`）は任意設定。未設定の間はLINE通知のみスキップされる（実行結果はCloudWatch Logsで確認する）
@@ -80,7 +81,6 @@ YouTubeやLLMのAPIキー、AWSの実行基盤、字幕取得用のRaspberry Pi�
 - `GEMINI_API_KEY`: Gemini APIキー（必須）
 - `GOOGLE_OAUTH_CLIENT_ID`: frontendのGoogleログイン、および`POST /channels`のアクセストークン検証で使うOAuthクライアントID（必須。取得手順は下記）
 - `LINE_CHANNEL_ACCESS_TOKEN` / `LINE_USER_ID`: LINE Messaging APIの通知先（任意）
-- `PI_API_KEY`（必須）: 自宅Raspberry PiからのAPI呼び出しを認証する共有シークレット。任意の文字列を生成しGitHub Secretsへ登録した上で、Raspberry Pi側にも同じ値を設定する
 
 ### 3. デプロイ
 
@@ -88,8 +88,8 @@ mainブランチへのpush（PRマージ）のたびに`.github/workflows/cd.yml
 
 ### 4. 実行結果の確認（スマートフォンのブラウザで完結）
 
-1. https://console.aws.amazon.com/lambda/home を開く。`youtube-radar-pipeline-dev-discover`（新着検知）の関数を開く。または、`youtube-radar-pipeline-dev-transcriptApi`（Raspberry Pi連携API）の関数を開く。リージョンは`ap-northeast-1`
-2. 「テスト」タブから空のテストイベントで手動実行するか、`discover`の自動実行（6時間ごと）・Raspberry Piからの呼び出しを待つ
+1. https://console.aws.amazon.com/lambda/home を開く。`youtube-radar-pipeline-dev-discover`（新着検知）の関数を開く。または、`youtube-radar-pipeline-dev-summarize`（要約・通知）の関数を開く。リージョンは`ap-northeast-1`
+2. 「テスト」タブから空のテストイベントで手動実行するか、`discover`（6時間ごと）・`summarize`（10分ごと）の自動実行を待つ
 3. 「モニタリング」タブ→「CloudWatch Logsを表示」でログを確認する
 
 ### 5. フロントエンド（登録チャンネル一覧表示）へのアクセスURL確認（スマートフォンのブラウザで完結）

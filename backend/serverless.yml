@@ -22,10 +22,8 @@ provider:
     GOOGLE_OAUTH_CLIENT_ID: ${env:GOOGLE_OAUTH_CLIENT_ID}
     LINE_CHANNEL_ACCESS_TOKEN: ${env:LINE_CHANNEL_ACCESS_TOKEN, ''}
     LINE_USER_ID: ${env:LINE_USER_ID, ''}
-    # 1回の実行でTranscript取得を試みる動画数の上限。
-    TRANSCRIPT_BATCH_SIZE: ${env:TRANSCRIPT_BATCH_SIZE, '5'}
-    # 自宅Raspberry PiからのAPI呼び出しを認証する共有シークレット。
-    PI_API_KEY: ${env:PI_API_KEY}
+    # 1回の実行で要約する動画数の上限。
+    SUMMARY_BATCH_SIZE: ${env:SUMMARY_BATCH_SIZE, '5'}
   iam:
     role:
       statements:
@@ -55,19 +53,20 @@ functions:
     memorySize: 256
     events:
       - schedule: rate(6 hours)
-  # 字幕取得自体はAWSからは行わない（HTTP 429で恒常的にブロックされるため）。
-  # 自宅Raspberry Piが本APIを介して未処理動画一覧を取得し、字幕取得結果を送信する。
+  # discoverが登録した未処理の動画を、タイトルと概要欄で要約してLINEへ通知する。
+  # 字幕は取得しない（issue #164）。
+  summarize:
+    handler: src/summaryLambda.handler
+    timeout: 300
+    memorySize: 256
+    events:
+      - schedule: rate(10 minutes)
+  # frontend向けの公開API。
   transcriptApi:
     handler: src/transcriptApiLambda.handler
     timeout: 30
     memorySize: 256
     events:
-      - httpApi:
-          method: GET
-          path: /pending
-      - httpApi:
-          method: POST
-          path: /transcripts
       # frontendがブラウザから直接呼ぶ読み取り専用の公開エンドポイント（cors設定はprovider.httpApi参照）。
       - httpApi:
           method: GET
@@ -92,12 +91,12 @@ functions:
       - httpApi:
           method: POST
           path: /channels
-  # 運用監視（サイレント障害検知、Issue #122）用のopsAlert Lambdaは、デプロイ用IAM
+  # 運用監視（Issue #122）用のopsAlert Lambdaは、デプロイ用IAM
   # ユーザーにSNS関連の権限が無くdeploy-backendが継続的に失敗するため、IAM権限対応まで
   # 一時的に無効化している（Issue #129）。src/opsAlertLambda.js・共有コードのsymlink
   # （src/opsAlertNotifier.js）・関連テストはコードとして残しており、IAM権限対応後は
-  # 以下のコメントアウトとresourcesのOpsAlertTopic・TranscriptApiNoInvocationsAlarmの
-  # コメントアウトを解除するだけで再度有効化できる。
+  # 以下のコメントアウトとresourcesのOpsAlertTopicのコメントアウトを解除するだけで再度有効化できる。
+  # Raspberry Piの呼び出し途絶を検知するアラームは、Piの廃止に合わせて削除した（issue #164）。
   # opsAlert:
   #   handler: src/opsAlertLambda.handler
   #   timeout: 30
@@ -161,26 +160,3 @@ resources:
     #   Type: AWS::SNS::Topic
     #   Properties:
     #     TopicName: ${self:service}-${sls:stage}-ops-alert
-    # # Raspberry Piが完全に停止・クラッシュした場合、transcriptApi Lambda（GET /pending）は
-    # # 一切呼び出されなくなるが、通常のエラーログ監視では検知できない（Issue #122）。
-    # # 想定実行間隔（cronで10分ごと）に対して十分な余裕を持たせたPeriod・EvaluationPeriodsで
-    # # 「一定時間以上呼び出しが無い」こと自体を異常とみなす（TreatMissingData: breaching）。
-    # TranscriptApiNoInvocationsAlarm:
-    #   Type: AWS::CloudWatch::Alarm
-    #   Properties:
-    #     AlarmName: ${self:service}-${sls:stage}-transcriptApi-no-invocations
-    #     Namespace: AWS/Lambda
-    #     MetricName: Invocations
-    #     Dimensions:
-    #       - Name: FunctionName
-    #         Value: ${self:service}-${sls:stage}-transcriptApi
-    #     Statistic: Sum
-    #     Period: 3600
-    #     EvaluationPeriods: 1
-    #     Threshold: 1
-    #     ComparisonOperator: LessThanThreshold
-    #     TreatMissingData: breaching
-    #     AlarmActions:
-    #       - !Ref OpsAlertTopic
-    #     OKActions:
-    #       - !Ref OpsAlertTopic

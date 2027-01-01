@@ -30,7 +30,7 @@ export default function LoginScreen({ status, returningUser, errorMessage, onLog
         <>
           {!returningUser && (
             <p>
-              お気に入りのYouTubeチャンネルをAIが定期巡回し、新着動画の文字起こしを要約・重要度判定してLINEへ通知するアプリです。
+              お気に入りのYouTubeチャンネルをAIが定期巡回し、新着動画の概要欄を要約・重要度判定してLINEへ通知するアプリです。
               このWebアプリでは、登録チャンネル一覧・最新動画・要約状況を閲覧できます。
             </p>
           )}

@@ -4,7 +4,7 @@
 
 ## 1. 概要
 
-お気に入りのYouTubeチャンネルをAIが定期巡回し、新着動画を検知する。新着動画について文字起こしを取得し、AIで要約・重要度判定し、LINEでユーザーへ通知する。
+お気に入りのYouTubeチャンネルをAIが定期巡回し、新着動画を検知する。新着動画のタイトルと概要欄をAIで要約・重要度判定し、LINEでユーザーへ通知する。
 
 コンセプト: YouTubeを自分で視聴するのではなく、AIに先に視聴・整理させ、重要な情報だけ受け取る。単なるYouTube要約サービスではなく、将来的には「個人向け情報収集エージェント」へ発展させる。
 
@@ -18,21 +18,18 @@
 
 定期的にYouTube Data APIを利用して、登録チャンネルの新着動画を確認する。重複通知を防ぐため、処理済み動画IDを保存する（DynamoDB、`backend/src/lib/dynamoStore.js`）。
 
-### 2.3 文字起こし取得
+### 2.3 要約の入力
 
-新着動画から文字起こしを取得する。優先順位: (1) YouTubeで提供されている字幕・自動生成字幕、(2) 利用できない場合は別途STTを検討。
+要約の材料は、新着検知で取得した動画のタイトルと概要欄である。字幕（文字起こし）は取得しない。
 
-注意事項は以下の通り。
-- 字幕が存在しない動画がある
-- 自動生成字幕が利用可能になるまで時間差がある
-- ライブ動画などは通常動画と扱いが異なる
-- YouTubeの利用規約/APIポリシーを遵守する
+字幕の取得は、AWSなどのデータセンターIPからも自宅の回線からもブロックされた。
+そのため、要約の精度が下がることを受け入れ、概要欄だけで要約する（Issue #164）。
 
-MVPでは、まず「取得可能な字幕を利用する」方式を優先する。
+概要欄が空または短い動画も処理する。書かれていない内容は推測で補わない。
 
 ## 3. AI処理
 
-取得した文字起こしをLLM（Claude/Gemini/OpenAI等）へ渡し、以下を生成する。
+タイトルと概要欄をLLM（Claude/Gemini/OpenAI等）へ渡し、以下を生成する。
 
 - **要約**: 3行要約
 - **重要度**: 5段階
@@ -59,7 +56,11 @@ AI処理が完了した動画をLINE Messaging APIで通知する。通知イメ
 
 ## 5. アーキテクチャ（MVP）
 
-当初はGitHub Actionsの定期実行（schedule）のみで完結させる構成だった。ところがGitHub Actionsの共有IPからYouTubeの非公式な字幕取得エンドポイントへのアクセスがレート制限されることが判明した。そのため、実行基盤をAWS Lambda（EventBridge Schedule）へ移行した。しかしAWS Lambda環境でも同様のHTTP 429が恒常的に発生することが判明した（データセンターIP自体が制限対象と考えられる）。そのため、字幕取得自体をAWSから行うことを諦め、自宅Raspberry Pi（家庭用IP）に委ねる構成に変更した。動画単位の処理状態（`PENDING`/`PROCESSING`/`COMPLETED`/`TRANSCRIPT_NOT_FOUND`/`FAILED`）はDynamoDBで管理する。`docs/standard-tech-stack.md`の標準構成に準拠する。
+当初はGitHub Actionsの定期実行（schedule）のみで完結させる構成だった。
+字幕取得がブロックされたため、実行基盤をAWS Lambdaへ移し、その後は字幕取得を自宅Raspberry Piへ委ねた。
+それでもブロックされたため、字幕取得をやめてAWS上で完結させる構成にした（Issue #164）。
+動画単位の処理状態（`PENDING`/`COMPLETED`/`FAILED`）はDynamoDBで管理する。
+`docs/standard-tech-stack.md`の標準構成に準拠する。
 
 ```
 EventBridge Schedule（6時間ごと）
@@ -68,35 +69,29 @@ discover Lambda
      ↓
 YouTube Data API（新着動画確認）
      ↓
-DynamoDBにPENDINGとして登録
+DynamoDBにPENDINGとして登録（タイトル・概要欄を保存）
 
-自宅Raspberry Pi（cron等で定期実行）
+EventBridge Schedule（10分ごと）
      ↓
-GET /pending （transcriptApi Lambda、API Gateway）
-     ↓
-DynamoDBのPENDING動画一覧を取得
-     ↓
-Raspberry Pi自身がYouTubeへ直接アクセスして文字起こし取得
-     ↓
-POST /transcripts （transcriptApi Lambda、API Gateway）
+summarize Lambda（未処理の動画を1回5件まで）
      ↓
 LLM API（要約・重要度・視聴推奨度）
      ↓
 LINE Messaging API（通知）
      ↓
-DynamoDBの状態をCOMPLETED等へ更新（字幕取得に失敗した場合はPENDINGのまま次回のRaspberry Piポーリングに持ち越す）
+DynamoDBの状態をCOMPLETEDへ更新（失敗した場合はFAILED）
 ```
 
 ## 6. エラー処理
 
 基本方針: 1動画の処理失敗でシステム全体を停止させない。エラーはログに残す。
 `FAILED` は6時間から倍々に延ばす間隔（上限7日）で最大5回リトライする。
-`TRANSCRIPT_NOT_FOUND` は72時間間隔で最大3回リトライする。
+字幕を使っていた頃の`TRANSCRIPT_NOT_FOUND`の記録は、72時間間隔で最大3回まで再処理する。
 いずれも未処理一覧へ戻してリトライし、上限到達後はその状態で確定する（issue #199）。
 
 ## 7. 開発フェーズ
 
-- **Phase 1（Issue #1）**: 固定チャンネル1つでの新着検知→文字起こし取得→LLM要約→LINE通知のE2Eパイプライン
+- **Phase 1（Issue #1）**: 固定チャンネル1つでの新着検知→LLM要約→LINE通知のE2Eパイプライン
 - **Phase 2**: チャンネル登録管理、処理済み動画管理の強化、エラーリトライ、通知フォーマット改善、1日ダイジェスト
 - **Phase 3**: パーソナライズ（視聴履歴・興味分野の学習）
 - **Phase 4**: LINEからの対話によるAI動画アシスタント
@@ -105,7 +100,7 @@ DynamoDBの状態をCOMPLETED等へ更新（字幕取得に失敗した場合は
 ## 8. 開発上の重要な考え方
 
 - YouTube APIの利用制限を考慮する
-- 字幕取得不能な動画を前提にする
+- 概要欄が空・短い動画を前提にする
 - 1動画の失敗で全体を止めない
 - 処理済み動画をJSON（将来的にはDB）で管理する
 - LLMへの入力サイズを制御する

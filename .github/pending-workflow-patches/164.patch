@@ -1,0 +1,99 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -24,7 +24,7 @@
+       # 固有にistanbul形式のcoverage-summary.jsonを出力させている（Issue #82）。piのテストを
+       # 追加し4指標すべて80%以上（実測: stmts/lines 100%、branch 97.82%、funcs 100%）まで
+       # 引き上げたため、閾値もbackend/frontendと同じ80%にした（Issue #83）
+-      packages: '[{"dir":"backend","coverage_threshold":80},{"dir":"pi","coverage_threshold":80},{"dir":"frontend","build":true,"node_version":22,"coverage_threshold":80}]'
++      packages: '[{"dir":"backend","coverage_threshold":80},{"dir":"frontend","build":true,"node_version":22,"coverage_threshold":80}]'
+       node_version: 20
+       # frontendがdev-standardsのshared/ui配下をsymlink経由で参照するため、
+       # package-testジョブでもdev-standardsサブモジュールをチェックアウトする必要がある
+diff --git a/.github/workflows/cd.yml b/.github/workflows/cd.yml
+--- a/.github/workflows/cd.yml
++++ b/.github/workflows/cd.yml
+@@ -40,7 +40,6 @@
+           GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+           LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
+           LINE_USER_ID: ${{ secrets.LINE_USER_ID }}
+-          PI_API_KEY: ${{ secrets.PI_API_KEY }}
+           OPS_ALERT_LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.OPS_ALERT_LINE_CHANNEL_ACCESS_TOKEN }}
+           OPS_ALERT_LINE_USER_ID: ${{ secrets.OPS_ALERT_LINE_USER_ID }}
+ 
+diff --git a/.github/workflows/invoke-pipeline.yml b/.github/workflows/invoke-pipeline.yml
+--- a/.github/workflows/invoke-pipeline.yml
++++ b/.github/workflows/invoke-pipeline.yml
+@@ -10,7 +10,6 @@
+       AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+       AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+       AWS_DEFAULT_REGION: ap-northeast-1
+-      PI_API_KEY: ${{ secrets.PI_API_KEY }}
+     steps:
+       - name: Invoke discover, capture full CloudWatch Logs
+         run: |
+@@ -51,36 +50,3 @@
+             echo '## frontend CloudFront domain'
+             echo "https://${cloudfront_domain}"
+           } | tee -a "$GITHUB_STEP_SUMMARY"
+-
+-      - name: Call transcriptApi GET /pending (Raspberry Pi向けAPIの疎通確認)
+-        run: |
+-          api_url=$(aws cloudformation describe-stacks \
+-            --stack-name youtube-radar-pipeline-dev \
+-            --query "Stacks[0].Outputs[?OutputKey=='HttpApiUrl'].OutputValue" \
+-            --output text)
+-
+-          start_epoch_ms=$(($(date +%s%N) / 1000000))
+-
+-          # レスポンスボディとHTTPステータスのみ記録する（APIキーはヘッダーとして送るのみでログへ出さない）
+-          http_status=$(curl -sS -o pending-response.json -w '%{http_code}' \
+-            -H "x-api-key: ${PI_API_KEY}" \
+-            "${api_url}/pending")
+-
+-          sleep 15
+-
+-          {
+-            echo '## transcriptApi GET /pending invoke result'
+-            echo "### HTTP status: ${http_status}"
+-            echo '### Response'
+-            echo '```json'
+-            cat pending-response.json
+-            echo '```'
+-            echo '### Logs (CloudWatch, full)'
+-            echo '```'
+-            aws logs filter-log-events \
+-              --log-group-name /aws/lambda/youtube-radar-pipeline-dev-transcriptApi \
+-              --start-time "$start_epoch_ms" \
+-              --query 'events[].message' \
+-              --output text
+-            echo '```'
+-          } | tee -a "$GITHUB_STEP_SUMMARY"
+diff --git a/.github/workflows/claude.yml b/.github/workflows/claude.yml
+--- a/.github/workflows/claude.yml
++++ b/.github/workflows/claude.yml
+@@ -26,8 +26,8 @@
+       node_version: "22"
+       # dev-standardsをサブモジュールで持つため、setup_commandの先頭で取得する
+       # （共通のCLAUDE.md・Skillを読めるようにするため。#2093）
+-      setup_command: git submodule update --init --depth 1 && npm ci && npm ci --prefix backend && npm ci --prefix pi && npm ci --prefix frontend
+-      check_tools: Bash(npm test --prefix backend:*),Bash(npm test --prefix pi:*),Bash(npm test --prefix frontend:*),Bash(npm run lint --prefix backend:*),Bash(npm run lint --prefix pi:*),Bash(npm run lint --prefix frontend:*),Bash(node dev-standards/scripts/check-dev-standards-refs.js:*),Bash(node dev-standards/scripts/bootstrap.js --check:*)
++      setup_command: git submodule update --init --depth 1 && npm ci && npm ci --prefix backend && npm ci --prefix frontend
++      check_tools: Bash(npm test --prefix backend:*),Bash(npm test --prefix frontend:*),Bash(npm run lint --prefix backend:*),Bash(npm run lint --prefix frontend:*),Bash(node dev-standards/scripts/check-dev-standards-refs.js:*),Bash(node dev-standards/scripts/bootstrap.js --check:*)
+     secrets:
+       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+diff --git a/.github/workflows/claude-pickup.yml b/.github/workflows/claude-pickup.yml
+--- a/.github/workflows/claude-pickup.yml
++++ b/.github/workflows/claude-pickup.yml
+@@ -23,8 +23,8 @@
+       # 自動で待機に戻し、翌月まで着手を止める（Issue #354の検証で、配線漏れが判明した）
+       self_ref: v2.312.4
+       node_version: "22"
+-      setup_command: git submodule update --init --depth 1 && npm ci && npm ci --prefix backend && npm ci --prefix pi && npm ci --prefix frontend
+-      check_tools: Bash(npm test --prefix backend:*),Bash(npm test --prefix pi:*),Bash(npm test --prefix frontend:*),Bash(npm run lint --prefix backend:*),Bash(npm run lint --prefix pi:*),Bash(npm run lint --prefix frontend:*),Bash(node dev-standards/scripts/check-dev-standards-refs.js:*),Bash(node dev-standards/scripts/bootstrap.js --check:*)
++      setup_command: git submodule update --init --depth 1 && npm ci && npm ci --prefix backend && npm ci --prefix frontend
++      check_tools: Bash(npm test --prefix backend:*),Bash(npm test --prefix frontend:*),Bash(npm run lint --prefix backend:*),Bash(npm run lint --prefix frontend:*),Bash(node dev-standards/scripts/check-dev-standards-refs.js:*),Bash(node dev-standards/scripts/bootstrap.js --check:*)
+     secrets:
+       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

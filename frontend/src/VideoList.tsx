@@ -9,10 +9,10 @@ export interface VideoDetailEntry {
 }
 
 const PROCESSING_STATUS_LABEL: Record<string, string> = {
-  PENDING: "文字起こし処理待ちです",
-  PROCESSING: "文字起こし処理中です",
-  RETRY_WAIT: "文字起こし処理待ちです",
-  TRANSCRIPT_NOT_FOUND: "字幕が見つかりませんでした",
+  PENDING: "要約待ちです",
+  PROCESSING: "要約を作成中です",
+  RETRY_WAIT: "要約待ちです",
+  TRANSCRIPT_NOT_FOUND: "要約できませんでした",
   FAILED: "要約に失敗しました",
 };
 
@@ -29,11 +29,14 @@ function VideoSummary({ detail }: { detail: VideoDetail }) {
     return <small className="text-muted">{PROCESSING_STATUS_LABEL[detail.status] ?? detail.status}</small>;
   }
   return (
-    <ul className="mb-0 ps-3">
-      {detail.summary.summary.map((line, i) => (
-        <li key={i}>{line}</li>
-      ))}
-    </ul>
+    <>
+      <small className="text-muted d-block">タイトル・概要欄をもとにした要約</small>
+      <ul className="mb-0 ps-3">
+        {detail.summary.summary.map((line, i) => (
+          <li key={i}>{line}</li>
+        ))}
+      </ul>
+    </>
   );
 }
 
@@ -44,7 +47,7 @@ interface VideoProcessingStatusProps {
 
 function VideoProcessingStatus({ transcriptApiBaseUrl, detailEntry }: VideoProcessingStatusProps) {
   if (!transcriptApiBaseUrl) {
-    return <small className="text-muted">文字起こしAPIが設定されていません</small>;
+    return <small className="text-muted">要約APIが設定されていません</small>;
   }
   if (detailEntry?.state === "loading") {
     return <small className="text-muted">処理状況を確認中...</small>;
