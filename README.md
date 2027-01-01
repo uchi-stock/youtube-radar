@@ -60,6 +60,7 @@ YouTubeやLLMのAPIキー、AWSの実行基盤、字幕取得用のRaspberry Pi�
 - 処理済み動画IDの記録: DynamoDB（`backend/src/lib/dynamoStore.js`。テーブルは`serverless.yml`でコード管理）
 - LINE Messaging API（`LINE_CHANNEL_ACCESS_TOKEN`・`LINE_USER_ID`）は任意設定。未設定の間はLINE通知のみスキップされる（実行結果はCloudWatch Logsで確認する）
 - イシュー自動着手（claude-pickup）の仕組みはdev-standards `docs/claude-auto-pickup-setup.md`を参照する。
+- 依存関係・秘密情報・Lambdaランタイムの定期スキャンは[`docs/periodic-scans.md`](docs/periodic-scans.md)を参照する。
 
 ## セットアップ
 
