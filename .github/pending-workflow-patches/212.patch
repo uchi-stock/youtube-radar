@@ -158,3 +158,69 @@ index 0000000..a1d2e64
 +            echo "2. [Secretsの登録画面](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/settings/secrets/actions/new)で、\`AWS_DEPLOY_ROLE_ARN\`として登録する"
 +            echo '3. 次のCDから、OIDCでデプロイされる'
 +          } >> "$GITHUB_STEP_SUMMARY"
+diff --git a/.github/workflows/periodic-scans.yml b/.github/workflows/periodic-scans.yml
+new file mode 100644
+index 0000000..89dc86b
+--- /dev/null
++++ b/.github/workflows/periodic-scans.yml
+@@ -0,0 +1,60 @@
++name: Periodic Scans
++
++# issue #212。PRが出なくても、依存関係・秘密情報・Lambdaランタイムの期限切れを検知する。
++# 中身はdev-standardsの再利用ワークフローで、検知した内容はトラッキング用のイシューへ反映される。
++# 説明は docs/periodic-scans.md を参照する。
++
++on:
++  schedule:
++    # UTC。日本時間の朝6時台に結果が届く
++    - cron: "23 21 * * *" # 毎日: 依存の脆弱性
++    - cron: "53 21 * * 0" # 毎週月曜（日本時間）: それ以外
++  workflow_dispatch:
++
++permissions:
++  contents: read
++
++jobs:
++  dependency-full-scan:
++    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '23 21 * * *'
++    permissions:
++      # 対応時間（MTTR）の台帳をコミットするため、書き込みが要る
++      contents: write
++      issues: write
++      pull-requests: write
++    uses: bamiyanapp/dev-standards/.github/workflows/reusable-dependency-full-scan.yml@v2.312.4
++    with:
++      lockfile_path: |
++        package-lock.json
++        backend/package-lock.json
++        frontend/package-lock.json
++        pi/package-lock.json
++    secrets:
++      BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
++
++  dependency-deprecation-scan:
++    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '53 21 * * 0'
++    permissions:
++      contents: read
++      issues: write
++    uses: bamiyanapp/dev-standards/.github/workflows/reusable-dependency-deprecation-scan.yml@v2.312.4
++    with:
++      lockfile_path: |
++        package-lock.json
++        backend/package-lock.json
++        frontend/package-lock.json
++        pi/package-lock.json
++
++  secret-full-scan:
++    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '53 21 * * 0'
++    permissions:
++      contents: read
++      issues: write
++    uses: bamiyanapp/dev-standards/.github/workflows/reusable-secret-full-scan.yml@v2.312.4
++
++  lambda-runtime-eol-scan:
++    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '53 21 * * 0'
++    permissions:
++      contents: read
++      issues: write
++    uses: bamiyanapp/dev-standards/.github/workflows/reusable-lambda-runtime-eol-scan.yml@v2.312.4

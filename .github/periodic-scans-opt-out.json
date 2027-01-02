@@ -1,0 +1,3 @@
+{
+  "runtime-version-scan": "稼働中のランタイムのバージョンを返すエンドポイントが無いため、検査できない。Lambdaランタイムの期限は、lambda-runtime-eol-scanで監視する"
+}

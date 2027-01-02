@@ -27,6 +27,8 @@ IDの無い`repo:uchi-stock/youtube-radar:...`では一致せず、認証に失�
 4. [Secretsの登録画面](https://github.com/uchi-stock/youtube-radar/settings/secrets/actions/new)で、`AWS_DEPLOY_ROLE_ARN`として登録する
 5. Actionsタブで「CD」を開き、ブランチ`main`で実行する。`deploy-backend`と`deploy-frontend`の成功を確認する
 
+同じパッチには、[定期スキャン](periodic-scans.md)のworkflowも入っている。
+
 2の実行は、プロバイダーの用意、ロールの作成、OIDCで認証できることの確認までを行う。何度実行してもよい。
 既存のアクセスキーに、IAMとCloudFormationの権限が要る。
 
