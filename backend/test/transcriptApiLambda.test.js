@@ -5,9 +5,6 @@ vi.mock("../src/lib/dynamoStore.js", async () => {
   return { ...actual, createStore: vi.fn() };
 });
 vi.mock("../src/transcriptApi.js", () => ({
-  ValidationError: class ValidationError extends Error {},
-  getPendingVideos: vi.fn(async () => [{ videoId: "v1" }]),
-  submitTranscriptResult: vi.fn(async ({ videoId }) => ({ videoId, status: "reported", lineNotified: true })),
   getVideoDetail: vi.fn(async ({ videoId }) =>
     videoId === "v1" ? { videoId: "v1", status: "COMPLETED", summary: { summary: ["a"] }, tags: ["ゲーム実況"] } : null,
   ),
@@ -17,16 +14,14 @@ vi.mock("../src/transcriptApi.js", () => ({
 }));
 
 const { createStore } = await import("../src/lib/dynamoStore.js");
-const { getPendingVideos, submitTranscriptResult, getVideoDetail, getVideosByIds, ValidationError } = await import(
-  "../src/transcriptApi.js"
-);
+const { getVideoDetail, getVideosByIds } = await import("../src/transcriptApi.js");
 const { handler } = await import("../src/transcriptApiLambda.js");
 
 describe("transcriptApiLambda", () => {
   const originalEnv = process.env;
 
   beforeEach(() => {
-    process.env = { ...originalEnv, PI_API_KEY: "secret", PROCESSED_VIDEOS_TABLE: "table" };
+    process.env = { ...originalEnv, PROCESSED_VIDEOS_TABLE: "table" };
     createStore.mockReturnValue({});
   });
 
@@ -35,94 +30,17 @@ describe("transcriptApiLambda", () => {
     vi.clearAllMocks();
   });
 
-  it("x-api-keyが無い、または一致しない場合は401を返す", async () => {
-    const res1 = await handler({ headers: {}, requestContext: { http: { method: "GET" } }, rawPath: "/pending" });
-    expect(res1.statusCode).toBe(401);
-
-    const res2 = await handler({
-      headers: { "x-api-key": "wrong" },
-      requestContext: { http: { method: "GET" } },
-      rawPath: "/pending",
-    });
-    expect(res2.statusCode).toBe(401);
-  });
-
-  it("GET /pendingは未処理動画一覧を返す", async () => {
-    const res = await handler({
-      headers: { "x-api-key": "secret" },
-      requestContext: { http: { method: "GET" } },
-      rawPath: "/pending",
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(JSON.parse(res.body)).toEqual({ videos: [{ videoId: "v1" }] });
-    expect(getPendingVideos).toHaveBeenCalled();
-  });
-
-  it("POST /transcriptsはボディを渡してsubmitTranscriptResultを呼ぶ", async () => {
-    const res = await handler({
-      headers: { "x-api-key": "secret" },
-      requestContext: { http: { method: "POST" } },
-      rawPath: "/transcripts",
-      body: JSON.stringify({ videoId: "v1", transcript: "本文" }),
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(JSON.parse(res.body)).toEqual({ videoId: "v1", status: "reported", lineNotified: true });
-    expect(submitTranscriptResult).toHaveBeenCalledWith(
-      expect.objectContaining({ videoId: "v1", transcript: "本文" }),
-    );
-  });
-
-  it("不正なJSONボディの場合は400を返す", async () => {
-    const res = await handler({
-      headers: { "x-api-key": "secret" },
-      requestContext: { http: { method: "POST" } },
-      rawPath: "/transcripts",
-      body: "not json",
-    });
-
-    expect(res.statusCode).toBe(400);
-  });
-
-  it("入力検証エラーは400を返す（issue #203）", async () => {
-    submitTranscriptResult.mockRejectedValueOnce(new ValidationError("videoId is required"));
-
-    const res = await handler({
-      headers: { "x-api-key": "secret" },
-      requestContext: { http: { method: "POST" } },
-      rawPath: "/transcripts",
-      body: JSON.stringify({ transcript: "本文" }),
-    });
-
-    expect(res.statusCode).toBe(400);
-    expect(JSON.parse(res.body)).toEqual({ error: "videoId is required" });
-  });
-
-  it("入力検証以外のエラーは握り潰さない（500として監視に残す）", async () => {
-    submitTranscriptResult.mockRejectedValueOnce(new Error("dynamo down"));
-
-    await expect(
-      handler({
-        headers: { "x-api-key": "secret" },
-        requestContext: { http: { method: "POST" } },
-        rawPath: "/transcripts",
-        body: JSON.stringify({ videoId: "v1", transcript: "本文" }),
-      }),
-    ).rejects.toThrow("dynamo down");
-  });
-
-  it("未定義のパスは404を返す", async () => {
-    const res = await handler({
-      headers: { "x-api-key": "secret" },
-      requestContext: { http: { method: "GET" } },
-      rawPath: "/unknown",
-    });
+  it.each([
+    ["GET", "/pending"],
+    ["POST", "/transcripts"],
+    ["GET", "/unknown"],
+  ])("%s %sは404を返す（字幕取得用のAPIは廃止した）", async (method, path) => {
+    const res = await handler({ headers: {}, requestContext: { http: { method } }, rawPath: path });
 
     expect(res.statusCode).toBe(404);
   });
 
-  it("GET /videos/{videoId}はx-api-keyが無くても呼べる（公開エンドポイント）", async () => {
+  it("GET /videos/{videoId}は認証なしで呼べる（公開エンドポイント）", async () => {
     const res = await handler({
       headers: {},
       requestContext: { http: { method: "GET" } },
@@ -151,7 +69,7 @@ describe("transcriptApiLambda", () => {
     expect(res.statusCode).toBe(404);
   });
 
-  it("GET /videosはx-api-keyが無くても呼べ、idsをカンマ区切りで渡してgetVideosByIdsを呼ぶ（公開エンドポイント）", async () => {
+  it("GET /videosは認証なしで呼べ、idsをカンマ区切りで渡してgetVideosByIdsを呼ぶ（公開エンドポイント）", async () => {
     const res = await handler({
       headers: {},
       requestContext: { http: { method: "GET" } },

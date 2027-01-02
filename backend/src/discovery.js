@@ -1,8 +1,8 @@
 import { fetchLatestVideos } from "./lib/youtube.js";
 import { VIDEO_STATUS } from "./lib/dynamoStore.js";
 
-// 新着検知のみを行う。字幕取得・要約・LINE通知は行わない（Transcript Workerが別途処理する）。
-// これにより、字幕取得側のHTTP 429（アクセス制限）が新着検知に影響しない構成にする。
+// 新着検知のみを行う。要約・LINE通知は行わない（summaryWorker.jsが別途処理する）。
+// これにより、要約側の失敗が新着検知に影響しない構成にする。
 export async function runDiscovery({ channels, store, env, deps = {}, logger = console }) {
   const results = [];
   for (const channel of channels.filter((c) => c.enabled)) {

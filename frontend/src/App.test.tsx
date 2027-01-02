@@ -47,7 +47,7 @@ describe("App", () => {
   it("ログイン前の画面にアプリ概要の説明を表示する", () => {
     render(<App />);
 
-    expect(screen.getByText(/文字起こしを要約・重要度判定してLINEへ通知する/)).toBeInTheDocument();
+    expect(screen.getByText(/概要欄を要約・重要度判定してLINEへ通知する/)).toBeInTheDocument();
   });
 
   it("ログインボタンを表示し、クリックすると登録チャンネル一覧・ログインユーザーのアイコンを表示する", async () => {

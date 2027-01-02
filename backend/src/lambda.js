@@ -3,7 +3,7 @@ import { createStore } from "./lib/dynamoStore.js";
 import { createChannelsStore } from "./lib/channelsStore.js";
 
 // 新着検知用Lambda。YouTube Data APIで新着動画を確認し、DynamoDBにPENDINGとして登録するのみ。
-// Transcript取得・要約・LINE通知はtranscriptWorkerLambda.jsが別Lambdaとして行う。
+// 要約・LINE通知はsummaryLambda.jsが別Lambdaとして行う。
 export async function handler() {
   const channelsStore = createChannelsStore(process.env.CHANNELS_TABLE);
   const channels = await channelsStore.loadAllChannels();

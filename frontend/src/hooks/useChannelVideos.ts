@@ -9,7 +9,7 @@ import { channelVideosReducer, initialChannelVideosState } from "./channelVideos
 /**
  * チャンネル選択・動画一覧取得・タグ絞り込み・動画詳細展開の状態と操作。
  * App.tsxから抽出したもの（issue #204）。ログイン状態はuseLogin側に残し、
- * ここはアクセストークンと文字起こしAPIのURLを受け取るだけにする。
+ * ここはアクセストークンと要約APIのURLを受け取るだけにする。
  * 状態の遷移はchannelVideosReducerに集め、ここは通信と古い応答の破棄だけを受け持つ。
  */
 export function useChannelVideos(accessToken: string | null, transcriptApiBaseUrl: string | undefined) {

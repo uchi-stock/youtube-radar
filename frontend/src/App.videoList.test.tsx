@@ -238,7 +238,7 @@ describe("App videoList", () => {
 
     await user.click(screen.getByRole("button", { name: /動画1/ }));
 
-    await waitFor(() => expect(screen.getByText("文字起こし処理待ちです")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("要約待ちです")).toBeInTheDocument());
   });
 
   it("もう一度タップすると詳細が閉じる", async () => {
@@ -246,11 +246,11 @@ describe("App videoList", () => {
     const user = await renderWithOneVideo();
 
     await user.click(screen.getByRole("button", { name: /動画1/ }));
-    await waitFor(() => expect(screen.getByText("文字起こし処理待ちです")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("要約待ちです")).toBeInTheDocument());
 
     await user.click(screen.getByRole("button", { name: /動画1/ }));
 
-    expect(screen.queryByText("文字起こし処理待ちです")).not.toBeInTheDocument();
+    expect(screen.queryByText("要約待ちです")).not.toBeInTheDocument();
   });
 
   it("タグが取得できた場合、絞り込みチップを表示しタップで一致する動画のみに絞り込む", async () => {

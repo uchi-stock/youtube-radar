@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { summarizeTranscript } from "../src/lib/summarize.js";
+import { summarizeVideo } from "../src/lib/summarize.js";
 
-describe("summarizeTranscript", () => {
-  it("Gemini APIへタイトル・概要欄・文字起こしを渡し、JSON応答から要約・重要度・視聴推奨度・タグを取り出す", async () => {
+describe("summarizeVideo", () => {
+  it("Gemini APIへタイトル・概要欄を渡し、JSON応答から要約・重要度・視聴推奨度・タグを取り出す", async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
@@ -26,7 +26,7 @@ describe("summarizeTranscript", () => {
       }),
     });
 
-    const result = await summarizeTranscript("タイトル", "概要欄本文", "文字起こし本文", "gemini-key", { fetchImpl });
+    const result = await summarizeVideo("タイトル", "概要欄本文", "gemini-key", { fetchImpl });
 
     expect(result).toEqual({
       summary: ["要点1", "要点2", "要点3"],
@@ -39,6 +39,7 @@ describe("summarizeTranscript", () => {
     expect(url).toContain("key=gemini-key");
     expect(JSON.parse(options.body).generationConfig).toEqual({ responseMimeType: "application/json" });
     expect(JSON.parse(options.body).contents[0].parts[0].text).toContain("概要欄本文");
+    expect(JSON.parse(options.body).contents[0].parts[0].text).not.toContain("文字起こし");
   });
 
   it("応答にtagsが含まれない場合は空配列にする", async () => {
@@ -52,7 +53,7 @@ describe("summarizeTranscript", () => {
       }),
     });
 
-    const result = await summarizeTranscript("タイトル", "概要欄", "本文", "key", { fetchImpl });
+    const result = await summarizeVideo("タイトル", "概要欄", "key", { fetchImpl });
 
     expect(result.tags).toEqual([]);
   });
@@ -68,7 +69,7 @@ describe("summarizeTranscript", () => {
       }),
     });
 
-    await summarizeTranscript("タイトル", "", "本文", "key", { fetchImpl });
+    await summarizeVideo("タイトル", "", "key", { fetchImpl });
 
     const [, options] = fetchImpl.mock.calls[0];
     expect(JSON.parse(options.body).contents[0].parts[0].text).toContain("(なし)");
@@ -84,7 +85,7 @@ describe("summarizeTranscript", () => {
     const logger = { error: vi.fn() };
 
     await expect(
-      summarizeTranscript("タイトル", "概要欄", "本文", "key", { fetchImpl, logger }),
+      summarizeVideo("タイトル", "概要欄", "key", { fetchImpl, logger }),
     ).rejects.toThrow();
 
     expect(logger.error).toHaveBeenCalledTimes(1);
@@ -98,8 +99,44 @@ describe("summarizeTranscript", () => {
   it("APIエラー時は例外を投げる", async () => {
     const fetchImpl = vi.fn().mockResolvedValue({ ok: false, status: 500 });
 
-    await expect(summarizeTranscript("タイトル", "概要欄", "本文", "key", { fetchImpl })).rejects.toThrow(
+    await expect(summarizeVideo("タイトル", "概要欄", "key", { fetchImpl })).rejects.toThrow(
       "LLM summarize failed: 500",
     );
+  });
+
+  function llmReturning(payload) {
+    return vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify(payload) }] } }] }),
+    });
+  }
+
+  it("材料が少なく要約や点数が欠けた応答でも、通知できる形に整える", async () => {
+    const result = await summarizeVideo("タイトル", "", "key", { fetchImpl: llmReturning({ summary: [] }) });
+
+    expect(result).toEqual({
+      summary: ["概要欄の情報が少ないため、要約できませんでした"],
+      importance: 1,
+      recommendation: 1,
+      tags: [],
+    });
+  });
+
+  it("文字列の要約は1行にし、範囲外の点数は1〜5に収める", async () => {
+    const fetchImpl = llmReturning({ summary: "要点", importance: -1, recommendation: 9.6, tags: "雑談" });
+
+    const result = await summarizeVideo("タイトル", "短い", "key", { fetchImpl });
+
+    expect(result).toEqual({ summary: ["要点"], importance: 1, recommendation: 5, tags: [] });
+  });
+
+  it("長すぎる概要欄は切り詰めて送る", async () => {
+    const fetchImpl = llmReturning({ summary: ["要点"] });
+
+    await summarizeVideo("タイトル", "あ".repeat(6000), "key", { fetchImpl });
+
+    const prompt = JSON.parse(fetchImpl.mock.calls[0][1].body).contents[0].parts[0].text;
+    expect(prompt.length).toBeLessThan(5100);
   });
 });

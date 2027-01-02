@@ -100,6 +100,6 @@ test("チャンネル選択後、動画一覧・動画詳細が表示される",
   await expect(page.getByRole("link", { name: "https://example.com/note2" })).toBeVisible();
   // 動画処理状態はPENDING（モック）で返しているため、処理待ちの案内文で確認する
   // （要約が実際に生成された状態の表示はbackendの実データに依存するため対象外とする）。
-  await expect(page.getByText("文字起こし処理待ちです")).toBeVisible();
+  await expect(page.getByText("要約待ちです")).toBeVisible();
   await captureScreenshot(page, testInfo, "video-detail", "動画詳細");
 });

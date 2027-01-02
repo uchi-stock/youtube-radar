@@ -4,11 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 // transcriptApi）は読み込まずにモックへ置き換える。
 vi.mock("../src/lib/dynamoStore.js", () => ({ createStore: vi.fn() }));
 vi.mock("../src/transcriptApi.js", () => ({
-  ValidationError: class ValidationError extends Error {},
-  getPendingVideos: vi.fn(),
   getVideoDetail: vi.fn(),
   getVideosByIds: vi.fn(),
-  submitTranscriptResult: vi.fn(),
 }));
 
 const { sanitizeClientError } = await import("../src/transcriptApiLambda.js");
